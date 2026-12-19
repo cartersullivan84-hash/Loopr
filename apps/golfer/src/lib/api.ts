@@ -3,9 +3,9 @@
 import { supabase } from './supabase';
 import { caddiePrice, isWeekendOrHoliday, type Bag } from './pricing';
 
-export type Course = { id: number; name: string; town: string | null; green_fee_18: number };
+export type Course = { id: number; name: string; town: string | null; green_fee_18: number; lat: number | null; lng: number | null };
 
-export type BookingStatus = 'open' | 'claimed' | 'on_course' | 'completed' | 'cancelled';
+export type BookingStatus = 'open' | 'claimed' | 'checked_in' | 'on_course' | 'completed' | 'cancelled';
 
 export type Booking = {
   id: number;
@@ -23,6 +23,16 @@ export type Booking = {
   tip: number;
   courses?: { name: string } | null;
   caddie?: { full_name: string | null } | null;
+  ratings?: { stars: number } | null;
+};
+
+export type CaddieCard = {
+  caddie_id: string;
+  full_name: string | null;
+  photo_url: string | null;
+  rating: number | null;
+  loops: number;
+  caddie_since: string;
 };
 
 export type Profile = { id: string; full_name: string | null; phone: string | null };
@@ -31,15 +41,22 @@ export type NewBooking = { courseId: number; teeTime: Date; holes: 9 | 18; bag: 
 
 // ---------- demo data (used until Supabase is connected) ----------
 const demoCourses: Course[] = [
-  { id: 1, name: 'Willowcrest', town: 'Oak Brook', green_fee_18: 95 },
-  { id: 2, name: 'Mistwood', town: 'Romeoville', green_fee_18: 65 },
-  { id: 3, name: 'Bolingbrook', town: 'Bolingbrook', green_fee_18: 90 },
-  { id: 4, name: 'Seven Bridges', town: 'Woodridge', green_fee_18: 129 },
-  { id: 5, name: 'Highlands of Elgin', town: 'Elgin', green_fee_18: 44 },
-  { id: 6, name: 'Belmont', town: 'Downers Grove', green_fee_18: 31 },
-  { id: 7, name: 'Oak Brook', town: 'Oak Brook', green_fee_18: 57 },
-  { id: 8, name: 'Arrowhead', town: 'Wheaton', green_fee_18: 68 },
+  { id: 1, name: 'Willowcrest', town: 'Oak Brook', green_fee_18: 95, lat: 41.846, lng: -87.951 },
+  { id: 2, name: 'Mistwood', town: 'Romeoville', green_fee_18: 65, lat: 41.637, lng: -88.107 },
+  { id: 3, name: 'Bolingbrook', town: 'Bolingbrook', green_fee_18: 90, lat: 41.676, lng: -88.096 },
+  { id: 4, name: 'Seven Bridges', town: 'Woodridge', green_fee_18: 129, lat: 41.748, lng: -88.058 },
+  { id: 5, name: 'Highlands of Elgin', town: 'Elgin', green_fee_18: 44, lat: 42.058, lng: -88.33 },
+  { id: 6, name: 'Belmont', town: 'Downers Grove', green_fee_18: 31, lat: 41.801, lng: -88.005 },
+  { id: 7, name: 'Oak Brook', town: 'Oak Brook', green_fee_18: 57, lat: 41.829, lng: -87.962 },
+  { id: 8, name: 'Arrowhead', town: 'Wheaton', green_fee_18: 68, lat: 41.844, lng: -88.148 },
 ];
+const demoNearby: Record<number, number> = { 1: 3, 2: 2, 3: 4, 4: 6, 5: 2, 6: 3, 7: 5, 8: 4 };
+const demoCaddies: CaddieCard[] = [
+  { caddie_id: 'c1', full_name: 'Jake Morales', photo_url: null, rating: 4.96, loops: 212, caddie_since: '2025-04-12' },
+  { caddie_id: 'c2', full_name: 'Maya Chen', photo_url: null, rating: 4.92, loops: 148, caddie_since: '2025-06-01' },
+  { caddie_id: 'c3', full_name: 'Tommy Reilly', photo_url: null, rating: 4.89, loops: 97, caddie_since: '2026-03-20' },
+];
+const demoCardFor: Record<number, CaddieCard> = {};
 const demoHolidays = ['2027-01-01', '2027-05-31', '2027-07-05', '2027-09-06', '2027-11-25'];
 const demoBookings: Booking[] = [];
 let demoProfile: Profile = { id: 'demo', full_name: 'Demo Golfer', phone: null };
@@ -55,7 +72,7 @@ function must<T>(res: { data: T | null; error: { message: string } | null }): T 
 // ---------- API ----------
 export async function listCourses(): Promise<Course[]> {
   if (!supabase) return demoCourses;
-  return must(await supabase.from('courses').select('id, name, town, green_fee_18').eq('active', true).order('name'));
+  return must(await supabase.from('courses').select('id, name, town, green_fee_18, lat, lng').eq('active', true).order('name'));
 }
 
 export async function listHolidays(): Promise<string[]> {
@@ -106,7 +123,7 @@ export async function myBookings(): Promise<Booking[]> {
   return must(
     await supabase
       .from('bookings')
-      .select('*, courses(name), caddie:profiles!bookings_caddie_id_fkey(full_name)')
+      .select('*, courses(name), caddie:profiles!bookings_caddie_id_fkey(full_name), ratings(stars)')
       .eq('golfer_id', auth.user?.id ?? '')
       .order('tee_time', { ascending: false }),
   );
@@ -124,7 +141,7 @@ export async function cancelBooking(id: number): Promise<void> {
 export async function finishRound(id: number, tip: number, stars: number, comment?: string): Promise<void> {
   if (!supabase) {
     const b = demoBookings.find((x) => x.id === id);
-    if (b) b.tip = tip;
+    if (b) { b.tip = tip; b.ratings = { stars }; }
     return;
   }
   must(await supabase.rpc('finish_round', { p_booking: id, p_tip: tip, p_stars: stars, p_comment: comment ?? null }));
@@ -145,12 +162,57 @@ export async function saveProfile(fields: { full_name: string; phone: string }):
   must(await supabase.from('profiles').update(fields).eq('id', auth.user?.id ?? ''));
 }
 
-/** Demo only: pretend a caddie claimed the loop and finished it, so tipping can be tried. */
+const nextStatus: Partial<Record<BookingStatus, BookingStatus>> = {
+  claimed: 'checked_in',
+  checked_in: 'on_course',
+  on_course: 'completed',
+};
+
+/** Demo only: a caddie accepts, or the round moves to its next step. */
 export function demoAdvance(id: number) {
   const b = demoBookings.find((x) => x.id === id);
   if (!b) return;
   if (b.status === 'open') {
+    const card = demoCaddies[id % demoCaddies.length];
+    demoCardFor[id] = card;
     b.status = 'claimed';
-    b.caddie = { full_name: 'Jake M.' };
-  } else if (b.status === 'claimed') b.status = 'completed';
+    b.caddie_id = card.caddie_id;
+    b.caddie = { full_name: card.full_name };
+  } else if (nextStatus[b.status]) b.status = nextStatus[b.status]!;
+  listeners.get(id)?.forEach((fn) => fn({ ...b }));
+}
+
+const listeners = new Map<number, Set<(b: Booking) => void>>();
+
+/** Calls back whenever this booking changes (a caddie accepts, checks in, finishes). Returns an unsubscribe. */
+export function watchBooking(id: number, onChange: (b: Booking) => void): () => void {
+  if (!supabase) {
+    const set = listeners.get(id) ?? new Set();
+    set.add(onChange);
+    listeners.set(id, set);
+    // Like Uber: in demo mode a caddie accepts a few seconds after you request.
+    const t = setTimeout(() => {
+      if (demoBookings.find((x) => x.id === id)?.status === 'open') demoAdvance(id);
+    }, 4000);
+    return () => { clearTimeout(t); set.delete(onChange); };
+  }
+  const client = supabase;
+  const channel = client
+    .channel(`booking-${id}`)
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'bookings', filter: `id=eq.${id}` },
+      (payload) => onChange(payload.new as Booking))
+    .subscribe();
+  return () => { client.removeChannel(channel); };
+}
+
+export async function getCaddieCard(bookingId: number): Promise<CaddieCard | null> {
+  if (!supabase) return demoCardFor[bookingId] ?? null;
+  const rows = must(await supabase.rpc('caddie_card', { p_booking: bookingId })) as CaddieCard[];
+  return rows[0] ?? null;
+}
+
+export async function caddiesNearby(): Promise<Record<number, number>> {
+  if (!supabase) return demoNearby;
+  const rows = must(await supabase.rpc('caddies_per_course')) as { course_id: number; caddies: number }[];
+  return Object.fromEntries(rows.map((r) => [r.course_id, r.caddies]));
 }

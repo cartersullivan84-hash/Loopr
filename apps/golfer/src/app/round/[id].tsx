@@ -1,33 +1,89 @@
-import { useCallback, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { cancelBooking, demoAdvance, finishRound, myBookings, type Booking } from '../../lib/api';
+// Live round: finding a caddie, then the caddie card and status, then tip and rating.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import CourseMap from '../../components/CourseMap';
+import {
+  cancelBooking, caddiesNearby, demoAdvance, finishRound, getCaddieCard, listCourses, myBookings, watchBooking,
+  type Booking, type CaddieCard, type Course,
+} from '../../lib/api';
 import { isDemo } from '../../lib/supabase';
 import { money } from '../../lib/pricing';
-import { statusText, teeTimeText } from '../../lib/format';
-import { Button, Chip, ErrorText, Field, Section, s, colors } from '../../components/ui';
+import { teeTimeText } from '../../lib/format';
+import { Button, ErrorText, s, colors } from '../../components/ui';
 
+const STEPS: { status: Booking['status']; label: string }[] = [
+  { status: 'claimed', label: 'Confirmed' },
+  { status: 'checked_in', label: 'At the first tee' },
+  { status: 'on_course', label: 'On the course' },
+  { status: 'completed', label: 'Done' },
+];
 const TIPS = [20, 30, 40];
+
+function initials(name: string | null) {
+  return (name ?? '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+}
+
+function SearchBar() {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(Animated.timing(v, { toValue: 1, duration: 1400, easing: Easing.inOut(Easing.quad), useNativeDriver: false }));
+    loop.start();
+    return () => loop.stop();
+  }, [v]);
+  return (
+    <View style={{ height: 4, backgroundColor: colors.line, borderRadius: 2, overflow: 'hidden' }}>
+      <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, width: '35%', backgroundColor: '#000',
+        left: v.interpolate({ inputRange: [0, 1], outputRange: ['-35%', '100%'] }) }} />
+    </View>
+  );
+}
+
+function Stars({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 10 }}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Pressable key={n} accessibilityRole="button" accessibilityLabel={`${n} stars`} onPress={() => onChange(n)} hitSlop={6}>
+          <Text style={{ fontSize: 40, color: n <= value ? '#000' : colors.line }}>★</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+const roundBtn = { width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, elevation: 3 } as const;
 
 export default function Round() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [b, setB] = useState<Booking | null>(null);
+  const [card, setCard] = useState<CaddieCard | null>(null);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [nearby, setNearby] = useState<Record<number, number>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [tip, setTip] = useState(30);
+  const [custom, setCustom] = useState('');
   const [stars, setStars] = useState(5);
   const [comment, setComment] = useState('');
-  const [thanks, setThanks] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const all = await myBookings();
-      setB(all.find((x) => String(x.id) === id) ?? null);
+      const found = all.find((x) => String(x.id) === id) ?? null;
+      setB(found);
+      if (found?.caddie_id) setCard(await getCaddieCard(found.id));
     } catch (e) {
       setError((e as Error).message);
     }
   }, [id]);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  useEffect(() => {
+    load();
+    listCourses().then(setCourses).catch(() => {});
+    caddiesNearby().then(setNearby).catch(() => {});
+    return watchBooking(Number(id), () => { load(); });
+  }, [id, load]);
 
   async function run(fn: () => Promise<void>) {
     setError('');
@@ -42,58 +98,138 @@ export default function Round() {
     }
   }
 
-  if (!b) return <View style={[s.screen, s.pad]}>{error ? <ErrorText>{error}</ErrorText> : <Text style={s.sub}>Loading…</Text>}</View>;
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
+  if (!b) {
+    return <SafeAreaView style={[s.screen, s.pad]}>{error ? <ErrorText>{error}</ErrorText> : <Text style={s.sub}>Loading…</Text>}</SafeAreaView>;
+  }
+
+  const total = Number(b.rate) + Number(b.tip);
+  const firstName = card?.full_name?.split(' ')[0] ?? 'your caddie';
+
+  // After the round: full-screen tip and rating.
+  if (b.status === 'completed' && !b.ratings) {
+    const tipValue = custom ? Math.max(0, Number(custom) || 0) : tip;
+    return (
+      <SafeAreaView style={s.screen}>
+        <ScrollView contentContainerStyle={[s.pad, { paddingTop: 32 }]} keyboardShouldPersistTaps="handled">
+          <View style={{ alignItems: 'center', gap: 10 }}>
+            <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: '#fff', fontSize: 30, fontWeight: '800' }}>{initials(card?.full_name ?? null)}</Text>
+            </View>
+            <Text style={{ fontSize: 24, fontWeight: '800', textAlign: 'center' }}>How was your round with {firstName}?</Text>
+            <Text style={s.sub}>{b.courses?.name} · {teeTimeText(b.tee_time)}</Text>
+          </View>
+          <Stars value={stars} onChange={setStars} />
+          <View style={{ gap: 10 }}>
+            <Text style={{ fontSize: 17, fontWeight: '800', textAlign: 'center' }}>Add a tip</Text>
+            <Text style={[s.sub, { textAlign: 'center' }]}>100% goes to {firstName}.</Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {[...TIPS, 0].map((t) => {
+                const sel = !custom && tip === t;
+                return (
+                  <Pressable key={t} accessibilityRole="button" accessibilityState={{ selected: sel }} onPress={() => { setCustom(''); setTip(t); }}
+                    style={{ flex: 1, paddingVertical: 14, borderRadius: 10, alignItems: 'center', backgroundColor: sel ? '#000' : colors.soft }}>
+                    <Text style={{ fontWeight: '800', color: sel ? '#fff' : '#000' }}>{t ? money(t) : 'None'}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <TextInput value={custom} onChangeText={(v) => setCustom(v.replace(/[^0-9.]/g, ''))} placeholder="Custom amount" keyboardType="decimal-pad"
+              style={[s.input, { textAlign: 'center' }]} placeholderTextColor={colors.grey} accessibilityLabel="Custom tip amount" />
+          </View>
+          <TextInput value={comment} onChangeText={setComment} placeholder="Say something nice (optional)" multiline
+            style={[s.input, { minHeight: 70 }]} placeholderTextColor={colors.grey} accessibilityLabel="Comment" />
+          <ErrorText>{error}</ErrorText>
+          <Button title={tipValue ? `Done · tip ${money(tipValue)}` : 'Done'} busy={busy}
+            onPress={() => run(() => finishRound(b.id, tipValue, stars, comment.trim() || undefined))} />
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  const stepIndex = STEPS.findIndex((x) => x.status === b.status);
 
   return (
-    <ScrollView style={s.screen} contentContainerStyle={s.pad}>
-      <View style={{ gap: 4 }}>
-        <Text style={s.h1}>{statusText[b.status]}</Text>
-        <Text style={s.sub}>{b.courses?.name} · {teeTimeText(b.tee_time)}</Text>
+    <View style={s.screen}>
+      <View style={{ height: '38%' }}>
+        <CourseMap courses={courses} selectedId={b.course_id} nearby={nearby} pulse={b.status === 'open'} focus />
+        <SafeAreaView edges={['top']} style={{ position: 'absolute', left: 12, top: 4 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close} style={roundBtn}>
+            <Text style={{ fontSize: 20, fontWeight: '700' }}>✕</Text>
+          </Pressable>
+        </SafeAreaView>
       </View>
 
-      <View style={[s.card, { gap: 8 }]}>
-        <View style={s.row}><Text>Round</Text><Text>{b.holes} holes · {b.bag === 'double' ? 'double bag' : 'single bag'}</Text></View>
-        <View style={s.row}><Text>Caddie</Text><Text>{b.caddie?.full_name ?? 'Waiting for a caddie'}</Text></View>
-        <View style={s.row}><Text>Caddie rate</Text><Text>{money(Number(b.base))}</Text></View>
-        {Number(b.weekend_add) > 0 && <View style={s.row}><Text>Weekend or holiday</Text><Text>+{money(Number(b.weekend_add))}</Text></View>}
-        {Number(b.outing_add) > 0 && <View style={s.row}><Text>Tournament or outing</Text><Text>+{money(Number(b.outing_add))}</Text></View>}
-        {Number(b.tip) > 0 && <View style={s.row}><Text>Tip</Text><Text>{money(Number(b.tip))}</Text></View>}
-        <View style={[s.row, { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 8 }]}>
-          <Text style={{ fontWeight: '800' }}>Total</Text>
-          <Text style={{ fontWeight: '800' }}>{money(Number(b.rate) + Number(b.tip))}</Text>
-        </View>
+      <View style={{ flex: 1, backgroundColor: colors.paper, borderTopLeftRadius: 16, borderTopRightRadius: 16, marginTop: -16 }}>
+        <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
+          {b.status === 'open' && (
+            <>
+              <Text style={{ fontSize: 22, fontWeight: '800' }}>Finding your caddie</Text>
+              <SearchBar />
+              <Text style={s.sub}>
+                We sent your request to {nearby[b.course_id] ? `${nearby[b.course_id]} caddies` : 'caddies'} at {b.courses?.name}. This usually takes a few minutes.
+              </Text>
+            </>
+          )}
+
+          {stepIndex >= 0 && (
+            <>
+              <View style={{ gap: 4 }}>
+                <Text style={{ fontSize: 22, fontWeight: '800' }}>
+                  {b.status === 'claimed' ? `${firstName} is your caddie` : b.status === 'checked_in' ? `${firstName} is at the first tee` : b.status === 'on_course' ? 'Enjoy your round' : 'Round complete'}
+                </Text>
+                <Text style={s.sub}>
+                  {b.status === 'claimed' ? `Meet at the pro shop 15 minutes before your tee time, ${teeTimeText(b.tee_time)}.` :
+                    b.status === 'checked_in' ? 'Look for your caddie near the first tee.' :
+                    b.status === 'on_course' ? `${b.holes} holes at ${b.courses?.name}.` : 'Thanks for playing with Loopr.'}
+                </Text>
+              </View>
+
+              <View style={{ flexDirection: 'row', gap: 4 }}>
+                {STEPS.map((x, i) => (
+                  <View key={x.status} style={{ flex: 1, gap: 6 }}>
+                    <View style={{ height: 4, borderRadius: 2, backgroundColor: i <= stepIndex ? '#000' : colors.line }} />
+                    <Text style={{ fontSize: 11, fontWeight: i === stepIndex ? '800' : '500', color: i <= stepIndex ? '#000' : colors.grey }}>{x.label}</Text>
+                  </View>
+                ))}
+              </View>
+
+              {card && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: 12, backgroundColor: colors.soft }}>
+                  <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ color: '#fff', fontSize: 20, fontWeight: '800' }}>{initials(card.full_name)}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 17, fontWeight: '800' }}>{card.full_name}</Text>
+                    <Text style={s.sub}>{card.rating ? `★ ${Number(card.rating).toFixed(2)}` : 'New caddie'} · {card.loops} loops</Text>
+                  </View>
+                </View>
+              )}
+            </>
+          )}
+
+          {b.status === 'cancelled' && <Text style={{ fontSize: 22, fontWeight: '800' }}>Request cancelled</Text>}
+
+          <View style={{ gap: 8, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 14 }}>
+            <View style={s.row}><Text style={s.sub}>{b.courses?.name}</Text><Text style={s.sub}>{teeTimeText(b.tee_time)}</Text></View>
+            <View style={s.row}><Text>{b.bag === 'double' ? 'Double bag' : 'Single bag'} · {b.holes} holes</Text><Text>{money(Number(b.base))}</Text></View>
+            {Number(b.weekend_add) > 0 && <View style={s.row}><Text>Weekend or holiday</Text><Text>+{money(Number(b.weekend_add))}</Text></View>}
+            {Number(b.outing_add) > 0 && <View style={s.row}><Text>Tournament or outing</Text><Text>+{money(Number(b.outing_add))}</Text></View>}
+            {Number(b.tip) > 0 && <View style={s.row}><Text>Tip</Text><Text>{money(Number(b.tip))}</Text></View>}
+            <View style={s.row}><Text style={{ fontWeight: '800' }}>Total</Text><Text style={{ fontWeight: '800' }}>{money(total)}</Text></View>
+          </View>
+
+          <ErrorText>{error}</ErrorText>
+          {isDemo && ['claimed', 'checked_in', 'on_course'].includes(b.status) && (
+            <Button kind="secondary" title="Demo: next step" onPress={() => run(async () => demoAdvance(b.id))} />
+          )}
+          {(b.status === 'open' || b.status === 'claimed') && (
+            <Button kind="secondary" title={b.status === 'open' ? 'Cancel request' : 'Cancel round'} busy={busy} onPress={() => run(() => cancelBooking(b.id))} />
+          )}
+          {(b.status === 'completed' || b.status === 'cancelled') && <Button title="Done" onPress={close} />}
+        </ScrollView>
       </View>
-
-      {b.status === 'open' && <Text style={s.sub}>We sent your request to caddies at {b.courses?.name}. You'll see their name here once one accepts.</Text>}
-
-      {b.status === 'completed' && !thanks && Number(b.tip) === 0 && (
-        <View style={{ gap: 16 }}>
-          <Section title="Tip your caddie (100% goes to them)">
-            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-              {TIPS.map((t) => <Chip key={t} label={money(t)} selected={tip === t} onPress={() => setTip(t)} />)}
-              <Chip label="No tip" selected={tip === 0} onPress={() => setTip(0)} />
-            </View>
-          </Section>
-          <Section title="Rate your caddie">
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              {[1, 2, 3, 4, 5].map((n) => <Chip key={n} label={`${n}★`} selected={stars === n} onPress={() => setStars(n)} />)}
-            </View>
-          </Section>
-          <Field label="Anything to add? (optional)" value={comment} onChangeText={setComment} multiline />
-          <Button title="Send" busy={busy} onPress={() => run(async () => { await finishRound(b.id, tip, stars, comment.trim() || undefined); setThanks(true); })} />
-        </View>
-      )}
-      {thanks && <Text style={{ color: colors.green, fontWeight: '600' }}>Thanks! Your caddie will see your rating.</Text>}
-
-      <ErrorText>{error}</ErrorText>
-
-      {(b.status === 'open' || b.status === 'claimed') && (
-        <Button kind="secondary" title="Cancel request" busy={busy} onPress={() => run(() => cancelBooking(b.id))} />
-      )}
-      {isDemo && (b.status === 'open' || b.status === 'claimed') && (
-        <Button kind="secondary" title={b.status === 'open' ? 'Demo: a caddie accepts' : 'Demo: finish the round'}
-          onPress={() => run(async () => demoAdvance(b.id))} />
-      )}
-    </ScrollView>
+    </View>
   );
 }

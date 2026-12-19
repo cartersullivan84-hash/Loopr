@@ -9,8 +9,8 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerTintColor: '#000', headerShadowVisible: false }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
-        <Stack.Screen name="book/[courseId]" options={{ title: 'Book a caddie' }} />
-        <Stack.Screen name="round/[id]" options={{ title: 'Your round' }} />
+        <Stack.Screen name="book/[courseId]" options={{ headerShown: false }} />
+        <Stack.Screen name="round/[id]" options={{ headerShown: false, gestureEnabled: false }} />
       </Stack>
     </AuthProvider>
   );

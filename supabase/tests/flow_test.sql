@@ -25,6 +25,12 @@ do $$ begin update profiles set role = 'owner' where id = auth.uid(); raise exce
 -- Tip only after the round; then tip + rating saved.
 do $$ begin perform finish_round(1, 30, 5); raise exception 'FAIL: tipped before round'; exception when others then
   if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: early tip blocked (%)', sqlerrm; end $$;
-update bookings set status = 'completed' where id = 1;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select status from advance_loop(1);
+select status from advance_loop(1);
+select case when status = 'completed' then 'ok' else 'FAIL' end as advanced_to_done from advance_loop(1);
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select case when tip = 30 then 'ok' else 'FAIL' end as tip_saved from finish_round(1, 30, 5, 'Great reads');
 select case when stars = 5 then 'ok' else 'FAIL' end as rating_saved from ratings where booking_id = 1;
+select case when rating = 5 and loops = 1 then 'ok' else 'FAIL' end as caddie_card from caddie_card(1);
+select case when caddies = 1 then 'ok' else 'FAIL' end as caddies_nearby from caddies_per_course();

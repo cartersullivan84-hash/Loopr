@@ -16,8 +16,8 @@ export default function TabsLayout() {
         tabBarIconStyle: { display: 'none' },
       }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Book', headerShown: false }} />
-      <Tabs.Screen name="rounds" options={{ title: 'My rounds' }} />
+      <Tabs.Screen name="index" options={{ title: 'Home', headerShown: false }} />
+      <Tabs.Screen name="rounds" options={{ title: 'Activity' }} />
       <Tabs.Screen name="account" options={{ title: 'Account' }} />
     </Tabs>
   );

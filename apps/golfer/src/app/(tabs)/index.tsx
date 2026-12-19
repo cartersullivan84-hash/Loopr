@@ -1,52 +1,87 @@
-import { useEffect, useState } from 'react';
-import { FlatList, Pressable, Text, View } from 'react-native';
+// Home: map of courses on top, "Where are you playing?" sheet below (like a ride app's "Where to?").
+import { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { listCourses, type Course } from '../../lib/api';
+import CourseMap from '../../components/CourseMap';
+import { caddiesNearby, getProfile, listCourses, type Course } from '../../lib/api';
 import { caddiePrice, money } from '../../lib/pricing';
 import { ErrorText, s, colors } from '../../components/ui';
 
-export default function BookTab() {
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+}
+
+export default function Home() {
   const [courses, setCourses] = useState<Course[] | null>(null);
+  const [nearby, setNearby] = useState<Record<number, number>>({});
+  const [name, setName] = useState('');
+  const [query, setQuery] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
     listCourses().then(setCourses).catch((e: Error) => setError(e.message));
+    caddiesNearby().then(setNearby).catch(() => {});
+    getProfile().then((p) => setName(p.full_name?.split(' ')[0] ?? '')).catch(() => {});
   }, []);
 
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (courses ?? []).filter((c) => !q || c.name.toLowerCase().includes(q) || (c.town ?? '').toLowerCase().includes(q));
+  }, [courses, query]);
+
+  const open = (c: Course) => router.push({ pathname: '/book/[courseId]', params: { courseId: String(c.id) } });
+
   return (
-    <SafeAreaView style={s.screen} edges={['top']}>
-      <FlatList
-        data={courses ?? []}
-        keyExtractor={(c) => String(c.id)}
-        contentContainerStyle={[s.pad, { gap: 12 }]}
-        ListHeaderComponent={
-          <View style={{ gap: 6, marginBottom: 8 }}>
-            <Text style={s.h1}>Where are you playing?</Text>
-            <Text style={s.sub}>Pick a course. Caddies there get your request right away.</Text>
-            <ErrorText>{error}</ErrorText>
-            {!courses && !error && <Text style={s.sub}>Loading courses…</Text>}
+    <View style={s.screen}>
+      <View style={{ flex: 1 }}>
+        <CourseMap courses={courses ?? []} onSelect={open} />
+        <SafeAreaView edges={['top']} style={{ position: 'absolute', right: 16, top: 8 }}>
+          <View style={{ backgroundColor: '#000', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 }}>
+            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 18 }}>Loopr</Text>
           </View>
-        }
-        renderItem={({ item }) => (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push({ pathname: '/book/[courseId]', params: { courseId: String(item.id) } })}
-            style={({ pressed }) => [s.card, s.row, pressed && { backgroundColor: colors.soft }]}
-          >
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 17, fontWeight: '700' }}>{item.name}</Text>
-              <Text style={s.sub}>{item.town}</Text>
-            </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={{ fontSize: 17, fontWeight: '700' }}>
-                {money(caddiePrice(item.green_fee_18, 18, 'single', false, false).rate)}
-              </Text>
-              <Text style={s.sub}>18 holes</Text>
-            </View>
-          </Pressable>
-        )}
-      />
-    </SafeAreaView>
+        </SafeAreaView>
+      </View>
+
+      <View style={{ flex: 1.15, backgroundColor: colors.paper, borderTopLeftRadius: 16, borderTopRightRadius: 16, marginTop: -16 }}>
+        <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }} keyboardShouldPersistTaps="handled">
+          <Text style={{ fontSize: 15, color: colors.grey }}>{greeting()}{name ? `, ${name}` : ''}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.soft, borderRadius: 999, paddingHorizontal: 18 }}>
+            <Text style={{ fontSize: 18, marginRight: 10 }}>⛳</Text>
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Where are you playing?"
+              placeholderTextColor="#555"
+              style={{ flex: 1, fontSize: 18, fontWeight: '700', paddingVertical: 14 }}
+              accessibilityLabel="Search courses"
+            />
+          </View>
+          <ErrorText>{error}</ErrorText>
+          {!courses && !error && <Text style={s.sub}>Loading courses…</Text>}
+          {shown.map((c) => (
+            <Pressable
+              key={c.id}
+              accessibilityRole="button"
+              onPress={() => open(c)}
+              style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 6 }, pressed && { opacity: 0.6 }]}
+            >
+              <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.soft, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ fontSize: 16 }}>🏌️</Text>
+              </View>
+              <View style={{ flex: 1, borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: 10 }}>
+                <View style={s.row}>
+                  <Text style={{ fontSize: 16, fontWeight: '700' }}>{c.name}</Text>
+                  <Text style={{ fontSize: 15, fontWeight: '700' }}>{money(caddiePrice(c.green_fee_18, 18, 'single', false, false).rate)}</Text>
+                </View>
+                <Text style={s.sub}>{c.town}{nearby[c.id] ? ` · ${nearby[c.id]} caddies available` : ''}</Text>
+              </View>
+            </Pressable>
+          ))}
+          {courses && shown.length === 0 && <Text style={s.sub}>No course matches "{query}".</Text>}
+        </ScrollView>
+      </View>
+    </View>
   );
 }
