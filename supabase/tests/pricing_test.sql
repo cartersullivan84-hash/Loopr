@@ -18,5 +18,8 @@ select case when got = want then 'ok' else 'FAIL' end as result, label, got, wan
   ('Belmont forecaddie 2 on Saturday', (loop_price(31,18,'forecaddie','single',2,true,false)).rate, 65.00),
   ('Belmont forecaddie 9 holes, 3 golfers', (loop_price(31,9,'forecaddie','single',3,false,false)).rate, 45.00),
   ('Seven Bridges forecaddie 9, 4 golfers', (loop_price(129,9,'forecaddie','single',4,false,false)).rate, 64.52),
+  ('Belmont solo forecaddie = 80% of $48', (loop_price(31,18,'forecaddie','single',1,false,false)).rate, 38.40),
+  ('Seven Bridges solo forecaddie = 80% of $64.50', (loop_price(129,18,'forecaddie','single',1,false,false)).rate, 51.60),
+  ('Belmont solo forecaddie 9 holes = 80% of $30', (loop_price(31,9,'forecaddie','single',1,false,false)).rate, 24.00),
   ('Caddie path unchanged', (loop_price(31,18,'caddie','single',1,false,false)).rate, 48.00)
 ) t(label, got, want);

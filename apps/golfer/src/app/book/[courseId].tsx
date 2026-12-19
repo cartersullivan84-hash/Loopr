@@ -137,7 +137,7 @@ export default function ChooseCaddie() {
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
                       <Text style={{ fontSize: 17, fontWeight: '800' }}>{money(p.rate)}</Text>
-                      {o.key === 'fore' && <Text style={s.sub}>{money(forecaddiePerGolfer(course.green_fee_18, holes))}/golfer</Text>}
+                      {o.key === 'fore' && golfers > 1 && <Text style={s.sub}>{money(forecaddiePerGolfer(course.green_fee_18, holes))}/golfer</Text>}
                     </View>
                   </Pressable>
                 );
@@ -147,7 +147,7 @@ export default function ChooseCaddie() {
                 <View style={{ gap: 8 }}>
                   <Text style={{ fontWeight: '700', fontSize: 16 }}>Golfers in your group</Text>
                   <View style={{ flexDirection: 'row', backgroundColor: colors.soft, borderRadius: 999, padding: 4 }}>
-                    {[2, 3, 4].map((n) => (
+                    {[1, 2, 3, 4].map((n) => (
                       <Pressable key={n} accessibilityRole="button" accessibilityState={{ selected: golfers === n }} onPress={() => setGolfers(n)}
                         style={{ flex: 1, paddingVertical: 10, borderRadius: 999, alignItems: 'center', backgroundColor: golfers === n ? '#fff' : 'transparent' }}>
                         <Text style={{ fontWeight: '700' }}>{n}</Text>

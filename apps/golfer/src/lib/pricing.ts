@@ -32,10 +32,12 @@ export function forecaddiePerGolfer(greenFee18: number, holes: 9 | 18): number {
   return holes === 9 ? Math.max(15, round2(per / 2)) : per;
 }
 
-/** One forecaddie for a group of 2-4 golfers. Weekend and outing add-ons are per group. */
+/** One forecaddie for 1-4 golfers. Solo = 80% of the single-bag caddie rate. Add-ons are per group. */
 export function forecaddiePrice(greenFee18: number, holes: 9 | 18, golfers: number, weekendOrHoliday: boolean, outing: boolean): Price {
-  if (golfers < 2 || golfers > 4) throw new Error('A forecaddie group is 2 to 4 golfers.');
-  const base = round2(forecaddiePerGolfer(greenFee18, holes) * golfers);
+  if (golfers < 1 || golfers > 4) throw new Error('A forecaddie group is 1 to 4 golfers.');
+  const base = golfers === 1
+    ? round2(caddiePrice(greenFee18, holes, 'single', false, false).base * 0.8)
+    : round2(forecaddiePerGolfer(greenFee18, holes) * golfers);
   const weekendAdd = weekendOrHoliday ? 15 : 0;
   const outingAdd = outing ? 25 : 0;
   const rate = round2(base + weekendAdd + outingAdd);

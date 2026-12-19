@@ -37,4 +37,9 @@ const fore: [string, number, 9 | 18, number, boolean, number][] = [
 for (const [label, fee, holes, golfers, wk, want] of fore) {
   test(label, () => assert.equal(forecaddiePrice(fee, holes, golfers, wk, false).rate, want));
 }
-test('forecaddie needs 2-4 golfers', () => assert.throws(() => forecaddiePrice(31, 18, 1, false, false)));
+test('solo forecaddie = 80% of caddie rate', () => {
+  assert.equal(forecaddiePrice(31, 18, 1, false, false).rate, 38.4);
+  assert.equal(forecaddiePrice(129, 18, 1, false, false).rate, 51.6);
+  assert.equal(forecaddiePrice(31, 9, 1, false, false).rate, 24);
+});
+test('forecaddie needs 1-4 golfers', () => assert.throws(() => forecaddiePrice(31, 18, 5, false, false)));
