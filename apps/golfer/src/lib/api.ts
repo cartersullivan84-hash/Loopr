@@ -1,7 +1,7 @@
 // Everything the golfer app reads or writes goes through here.
 // With Supabase keys it talks to the real backend; without them it uses sample data in memory.
 import { supabase } from './supabase';
-import { caddiePrice, isWeekendOrHoliday, type Bag } from './pricing';
+import { caddiePrice, forecaddiePrice, isWeekendOrHoliday, type Bag, type Service } from './pricing';
 
 export type Course = { id: number; name: string; town: string | null; green_fee_18: number; lat: number | null; lng: number | null };
 
@@ -14,6 +14,8 @@ export type Booking = {
   holes: 9 | 18;
   bag: Bag;
   outing: boolean;
+  service: Service;
+  golfers: number;
   status: BookingStatus;
   caddie_id: string | null;
   base: number;
@@ -37,7 +39,7 @@ export type CaddieCard = {
 
 export type Profile = { id: string; full_name: string | null; phone: string | null };
 
-export type NewBooking = { courseId: number; teeTime: Date; holes: 9 | 18; bag: Bag; outing: boolean };
+export type NewBooking = { courseId: number; teeTime: Date; holes: 9 | 18; bag: Bag; outing: boolean; service: Service; golfers: number };
 
 // ---------- demo data (used until Supabase is connected) ----------
 const demoCourses: Course[] = [
@@ -84,7 +86,10 @@ export async function listHolidays(): Promise<string[]> {
 export async function createBooking(b: NewBooking): Promise<Booking> {
   if (!supabase) {
     const course = demoCourses.find((c) => c.id === b.courseId)!;
-    const p = caddiePrice(course.green_fee_18, b.holes, b.bag, isWeekendOrHoliday(localDay(b.teeTime), demoHolidays), b.outing);
+    const wk = isWeekendOrHoliday(localDay(b.teeTime), demoHolidays);
+    const p = b.service === 'forecaddie'
+      ? forecaddiePrice(course.green_fee_18, b.holes, b.golfers, wk, b.outing)
+      : caddiePrice(course.green_fee_18, b.holes, b.bag, wk, b.outing);
     const booking: Booking = {
       id: demoBookings.length + 1,
       course_id: b.courseId,
@@ -92,6 +97,8 @@ export async function createBooking(b: NewBooking): Promise<Booking> {
       holes: b.holes,
       bag: b.bag,
       outing: b.outing,
+      service: b.service,
+      golfers: b.service === 'forecaddie' ? b.golfers : b.bag === 'double' ? 2 : 1,
       status: 'open',
       caddie_id: null,
       base: p.base,
@@ -112,6 +119,8 @@ export async function createBooking(b: NewBooking): Promise<Booking> {
         p_holes: b.holes,
         p_bag: b.bag,
         p_outing: b.outing,
+        p_service: b.service,
+        p_golfers: b.golfers,
       })
       .single<Booking>(),
   );

@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CourseMap from '../../components/CourseMap';
 import { caddiesNearby, getProfile, listCourses, type Course } from '../../lib/api';
-import { caddiePrice, money } from '../../lib/pricing';
+import { caddiePrice, forecaddiePerGolfer, money } from '../../lib/pricing';
 import { ErrorText, s, colors } from '../../components/ui';
 
 function greeting() {
@@ -76,6 +76,7 @@ export default function Home() {
                   <Text style={{ fontSize: 15, fontWeight: '700' }}>{money(caddiePrice(c.green_fee_18, 18, 'single', false, false).rate)}</Text>
                 </View>
                 <Text style={s.sub}>{c.town}{nearby[c.id] ? ` · ${nearby[c.id]} caddies available` : ''}</Text>
+                <Text style={s.sub}>Forecaddie {money(forecaddiePerGolfer(c.green_fee_18, 18))} per golfer</Text>
               </View>
             </Pressable>
           ))}

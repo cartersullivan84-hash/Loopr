@@ -1,7 +1,7 @@
 // Same cases as supabase/tests/pricing_test.sql so the app and server can't drift. Run: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { caddiePrice, isWeekendOrHoliday } from './pricing.ts';
+import { caddiePrice, forecaddiePrice, isWeekendOrHoliday } from './pricing.ts';
 
 const cases: [string, number, 9 | 18, 'single' | 'double', boolean, boolean, number][] = [
   ['Seven Bridges 18 weekday', 129, 18, 'single', false, false, 64.5],
@@ -25,3 +25,16 @@ test('weekend and holiday detection', () => {
   assert.equal(isWeekendOrHoliday('2027-05-03', []), false); // Monday
   assert.equal(isWeekendOrHoliday('2027-05-31', ['2027-05-31']), true); // Memorial Day
 });
+
+// Forecaddie: same cases as the SQL test.
+const fore: [string, number, 9 | 18, number, boolean, number][] = [
+  ['Belmont forecaddie foursome', 31, 18, 4, false, 100],
+  ['Seven Bridges forecaddie foursome', 129, 18, 4, false, 129],
+  ['Belmont forecaddie 2 on Saturday', 31, 18, 2, true, 65],
+  ['Belmont forecaddie 9 holes, 3 golfers', 31, 9, 3, false, 45],
+  ['Seven Bridges forecaddie 9 holes, 4 golfers', 129, 9, 4, false, 64.52],
+];
+for (const [label, fee, holes, golfers, wk, want] of fore) {
+  test(label, () => assert.equal(forecaddiePrice(fee, holes, golfers, wk, false).rate, want));
+}
+test('forecaddie needs 2-4 golfers', () => assert.throws(() => forecaddiePrice(31, 18, 1, false, false)));

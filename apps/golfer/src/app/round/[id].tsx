@@ -10,7 +10,7 @@ import {
 } from '../../lib/api';
 import { isDemo } from '../../lib/supabase';
 import { money } from '../../lib/pricing';
-import { teeTimeText } from '../../lib/format';
+import { serviceText, teeTimeText } from '../../lib/format';
 import { Button, ErrorText, s, colors } from '../../components/ui';
 
 const STEPS: { status: Booking['status']; label: string }[] = [
@@ -165,7 +165,7 @@ export default function Round() {
         <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
           {b.status === 'open' && (
             <>
-              <Text style={{ fontSize: 22, fontWeight: '800' }}>Finding your caddie</Text>
+              <Text style={{ fontSize: 22, fontWeight: '800' }}>Finding your {b.service === 'forecaddie' ? 'forecaddie' : 'caddie'}</Text>
               <SearchBar />
               <Text style={s.sub}>
                 We sent your request to {nearby[b.course_id] ? `${nearby[b.course_id]} caddies` : 'caddies'} at {b.courses?.name}. This usually takes a few minutes.
@@ -177,7 +177,7 @@ export default function Round() {
             <>
               <View style={{ gap: 4 }}>
                 <Text style={{ fontSize: 22, fontWeight: '800' }}>
-                  {b.status === 'claimed' ? `${firstName} is your caddie` : b.status === 'checked_in' ? `${firstName} is at the first tee` : b.status === 'on_course' ? 'Enjoy your round' : 'Round complete'}
+                  {b.status === 'claimed' ? `${firstName} is your ${b.service === 'forecaddie' ? 'forecaddie' : 'caddie'}` : b.status === 'checked_in' ? `${firstName} is at the first tee` : b.status === 'on_course' ? 'Enjoy your round' : 'Round complete'}
                 </Text>
                 <Text style={s.sub}>
                   {b.status === 'claimed' ? `Meet at the pro shop 15 minutes before your tee time, ${teeTimeText(b.tee_time)}.` :
@@ -213,7 +213,7 @@ export default function Round() {
 
           <View style={{ gap: 8, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 14 }}>
             <View style={s.row}><Text style={s.sub}>{b.courses?.name}</Text><Text style={s.sub}>{teeTimeText(b.tee_time)}</Text></View>
-            <View style={s.row}><Text>{b.bag === 'double' ? 'Double bag' : 'Single bag'} · {b.holes} holes</Text><Text>{money(Number(b.base))}</Text></View>
+            <View style={s.row}><Text>{serviceText(b)}</Text><Text>{money(Number(b.base))}</Text></View>
             {Number(b.weekend_add) > 0 && <View style={s.row}><Text>Weekend or holiday</Text><Text>+{money(Number(b.weekend_add))}</Text></View>}
             {Number(b.outing_add) > 0 && <View style={s.row}><Text>Tournament or outing</Text><Text>+{money(Number(b.outing_add))}</Text></View>}
             {Number(b.tip) > 0 && <View style={s.row}><Text>Tip</Text><Text>{money(Number(b.tip))}</Text></View>}

@@ -10,3 +10,13 @@ select case when got = want then 'ok' else 'FAIL' end as result, label, got, wan
   ('Belmont owner 25% of 48',            (caddie_price(31,18,'single',false,false)).owner_cut, 12.00),
   ('Belmont caddie 75% of 48',           (caddie_price(31,18,'single',false,false)).caddie_share, 36.00)
 ) t(label, got, want);
+
+-- Forecaddie checks (needs the forecaddie migration).
+select case when got = want then 'ok' else 'FAIL' end as result, label, got, want from (values
+  ('Belmont forecaddie foursome weekday', (loop_price(31,18,'forecaddie','single',4,false,false)).rate, 100.00),
+  ('Seven Bridges forecaddie 4 = 32.25 each', (loop_price(129,18,'forecaddie','single',4,false,false)).rate, 129.00),
+  ('Belmont forecaddie 2 on Saturday', (loop_price(31,18,'forecaddie','single',2,true,false)).rate, 65.00),
+  ('Belmont forecaddie 9 holes, 3 golfers', (loop_price(31,9,'forecaddie','single',3,false,false)).rate, 45.00),
+  ('Seven Bridges forecaddie 9, 4 golfers', (loop_price(129,9,'forecaddie','single',4,false,false)).rate, 64.52),
+  ('Caddie path unchanged', (loop_price(31,18,'caddie','single',1,false,false)).rate, 48.00)
+) t(label, got, want);

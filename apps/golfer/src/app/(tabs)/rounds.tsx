@@ -3,7 +3,7 @@ import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { myBookings, type Booking } from '../../lib/api';
 import { money } from '../../lib/pricing';
-import { statusText, teeTimeText } from '../../lib/format';
+import { serviceText, statusText, teeTimeText } from '../../lib/format';
 import { ErrorText, s, colors } from '../../components/ui';
 
 export default function Rounds() {
@@ -40,7 +40,7 @@ export default function Rounds() {
             <Text style={{ fontSize: 17, fontWeight: '700' }}>{item.courses?.name}</Text>
             <Text style={{ fontWeight: '700' }}>{money(Number(item.rate) + Number(item.tip))}</Text>
           </View>
-          <Text style={s.sub}>{teeTimeText(item.tee_time)} · {item.holes} holes{item.bag === 'double' ? ' · double bag' : ''}</Text>
+          <Text style={s.sub}>{teeTimeText(item.tee_time)} · {serviceText(item)}</Text>
           <Text style={{ fontWeight: '600', color: item.status === 'cancelled' ? colors.grey : colors.ink }}>
             {statusText[item.status]}{item.caddie?.full_name ? ` · ${item.caddie.full_name}` : ''}
           </Text>

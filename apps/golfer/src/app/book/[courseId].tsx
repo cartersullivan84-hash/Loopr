@@ -5,7 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CourseMap from '../../components/CourseMap';
 import { caddiesNearby, createBooking, listCourses, listHolidays, localDay, type Course } from '../../lib/api';
-import { caddiePrice, isWeekendOrHoliday, money, type Bag } from '../../lib/pricing';
+import { caddiePrice, forecaddiePerGolfer, forecaddiePrice, isWeekendOrHoliday, money } from '../../lib/pricing';
 import { Button, Chip, ErrorText, s, colors } from '../../components/ui';
 
 const DAYS = 14;
@@ -16,10 +16,13 @@ const TIMES = Array.from({ length: 21 }, (_, i) => {
 const timeLabel = ({ h, m }: { h: number; m: number }) =>
   `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 
-const OPTIONS: { bag: Bag; title: string; detail: string }[] = [
-  { bag: 'single', title: 'Single bag', detail: '1 caddie · 1 golfer' },
-  { bag: 'double', title: 'Double bag', detail: '1 caddie · 2 golfers' },
+type Choice = 'single' | 'double' | 'fore';
+const OPTIONS: { key: Choice; title: string; detail: string; icon: string }[] = [
+  { key: 'single', title: 'Single bag', detail: '1 caddie carries 1 bag', icon: '🎒' },
+  { key: 'double', title: 'Double bag', detail: '1 caddie carries 2 bags', icon: '👥' },
+  { key: 'fore', title: 'Forecaddie', detail: 'Walks ahead for your group · no bags', icon: '🚩' },
 ];
+const CHOICE_LABEL: Record<Choice, string> = { single: 'Single bag', double: 'Double bag', fore: 'Forecaddie' };
 
 export default function ChooseCaddie() {
   const { courseId } = useLocalSearchParams<{ courseId: string }>();
@@ -35,7 +38,8 @@ export default function ChooseCaddie() {
   const [day, setDay] = useState(0);
   const [time, setTime] = useState(4); // 8:00 AM
   const [holes, setHoles] = useState<9 | 18>(18);
-  const [bag, setBag] = useState<Bag>('single');
+  const [choice, setChoice] = useState<Choice>('single');
+  const [golfers, setGolfers] = useState(4);
   const [outing, setOuting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -58,7 +62,12 @@ export default function ChooseCaddie() {
     try {
       const teeTime = new Date(date);
       teeTime.setHours(TIMES[time].h, TIMES[time].m);
-      const b = await createBooking({ courseId: course.id, teeTime, holes, bag, outing });
+      const b = await createBooking({
+        courseId: course.id, teeTime, holes, outing,
+        bag: choice === 'double' ? 'double' : 'single',
+        service: choice === 'fore' ? 'forecaddie' : 'caddie',
+        golfers: choice === 'fore' ? golfers : choice === 'double' ? 2 : 1,
+      });
       router.replace({ pathname: '/round/[id]', params: { id: String(b.id) } });
     } catch (e) {
       setError((e as Error).message);
@@ -66,7 +75,10 @@ export default function ChooseCaddie() {
     }
   }
 
-  const price = course ? caddiePrice(course.green_fee_18, holes, bag, weekend, outing) : null;
+  const priceFor = (c: Choice) => !course ? null : c === 'fore'
+    ? forecaddiePrice(course.green_fee_18, holes, golfers, weekend, outing)
+    : caddiePrice(course.green_fee_18, holes, c, weekend, outing);
+  const price = priceFor(choice);
 
   return (
     <View style={s.screen}>
@@ -111,22 +123,40 @@ export default function ChooseCaddie() {
               </View>
 
               {OPTIONS.map((o) => {
-                const p = caddiePrice(course.green_fee_18, holes, o.bag, weekend, outing);
-                const sel = bag === o.bag;
+                const p = priceFor(o.key)!;
+                const sel = choice === o.key;
                 return (
-                  <Pressable key={o.bag} accessibilityRole="button" accessibilityState={{ selected: sel }} onPress={() => setBag(o.bag)}
+                  <Pressable key={o.key} accessibilityRole="button" accessibilityState={{ selected: sel }} onPress={() => setChoice(o.key)}
                     style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: 12, borderWidth: 2, borderColor: sel ? '#000' : 'transparent', backgroundColor: sel ? '#fff' : colors.soft }}>
                     <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}>
-                      <Text style={{ fontSize: 26 }}>{o.bag === 'single' ? '🎒' : '👥'}</Text>
+                      <Text style={{ fontSize: 26 }}>{o.icon}</Text>
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={{ fontSize: 17, fontWeight: '800' }}>{o.title}</Text>
                       <Text style={s.sub}>{o.detail}</Text>
                     </View>
-                    <Text style={{ fontSize: 17, fontWeight: '800' }}>{money(p.rate)}</Text>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={{ fontSize: 17, fontWeight: '800' }}>{money(p.rate)}</Text>
+                      {o.key === 'fore' && <Text style={s.sub}>{money(forecaddiePerGolfer(course.green_fee_18, holes))}/golfer</Text>}
+                    </View>
                   </Pressable>
                 );
               })}
+
+              {choice === 'fore' && (
+                <View style={{ gap: 8 }}>
+                  <Text style={{ fontWeight: '700', fontSize: 16 }}>Golfers in your group</Text>
+                  <View style={{ flexDirection: 'row', backgroundColor: colors.soft, borderRadius: 999, padding: 4 }}>
+                    {[2, 3, 4].map((n) => (
+                      <Pressable key={n} accessibilityRole="button" accessibilityState={{ selected: golfers === n }} onPress={() => setGolfers(n)}
+                        style={{ flex: 1, paddingVertical: 10, borderRadius: 999, alignItems: 'center', backgroundColor: golfers === n ? '#fff' : 'transparent' }}>
+                        <Text style={{ fontWeight: '700' }}>{n}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <Text style={s.sub}>A forecaddie reads greens, spots your shots and rakes bunkers. You carry your own bag or ride a cart.</Text>
+                </View>
+              )}
 
               <Pressable accessibilityRole="switch" accessibilityState={{ checked: outing }} onPress={() => setOuting(!outing)}
                 style={[s.row, { paddingVertical: 6 }]}>
@@ -146,7 +176,7 @@ export default function ChooseCaddie() {
               <Text style={[s.sub, { textAlign: 'center' }]}>
                 {days[day].toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })} · {timeLabel(TIMES[time])} · tip after the round
               </Text>
-              <Button title={`Request ${bag === 'single' ? 'Single' : 'Double'} bag · ${money(price!.rate)}`} onPress={request} busy={busy} />
+              <Button title={`Request ${CHOICE_LABEL[choice]} · ${money(price!.rate)}`} onPress={request} busy={busy} />
             </View>
           </>
         )}
