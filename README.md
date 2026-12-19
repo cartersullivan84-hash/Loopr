@@ -8,7 +8,7 @@ Book a caddie at public golf courses in Chicago's west suburbs. Two apps on one 
 
 ## Stack
 - **Supabase** (Postgres, logins, row-level security, realtime): `supabase/`
-- **Expo / React Native** for both phone apps (coming next)
+- **Expo / React Native** for both phone apps: golfer app in `apps/golfer` (caddie app next)
 - **Next.js** for the website and owner admin (coming)
 - **Stripe Connect Express** to pay caddies 75% of the rate plus 100% of tips
 

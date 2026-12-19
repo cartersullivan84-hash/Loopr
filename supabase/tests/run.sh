@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 P="psql ${DB_URL:?set DB_URL} -v ON_ERROR_STOP=1 -q"
 $P -f tests/stub_auth.sql
 $P -f migrations/20261219000000_init.sql
+$P -f migrations/20261219000100_golfer_app.sql
 $P -f seed.sql
 $P -f tests/pricing_test.sql
 $P -f tests/flow_test.sql
