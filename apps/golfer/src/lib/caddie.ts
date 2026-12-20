@@ -39,6 +39,7 @@ const DEMO_KEY: Record<'rules' | 'skills', number[]> = { rules: [2, 1, 1, 1, 1, 
 let demoApp: Application | null = null;
 const demoClaimed = new Set<number>();
 let demoOnline = false;
+const demoDeclined = new Set<number>();
 const demoGolferPool: Booking[] = [];
 
 function seedDemoOpenLoops() {
@@ -89,7 +90,7 @@ export async function submitTest(test: 'rules' | 'skills', answers: number[]): P
 export async function openLoops(): Promise<Booking[]> {
   if (!supabase) {
     seedDemoOpenLoops();
-    return demoGolferPool.filter((b) => b.status === 'open' && demoApp?.courses.includes(b.course_id));
+    return demoGolferPool.filter((b) => b.status === 'open' && !demoDeclined.has(b.id) && demoApp?.courses.includes(b.course_id));
   }
   const { data: auth } = await supabase.auth.getUser();
   return must(await supabase.from('bookings').select('*, courses(name), golfer:profiles!bookings_golfer_id_fkey(full_name)').eq('status', 'open')
@@ -113,11 +114,12 @@ export async function acceptLoop(id: number): Promise<void> {
   must(await supabase.rpc('claim_loop', { p_booking: id }));
 }
 
-/** Decline a request sent to you; it goes to every caddie at the course at the standard price. */
+/** Decline a loop. Sent to you: it goes to every caddie at the standard price. Open to all: it disappears for you only. */
 export async function declineLoop(id: number): Promise<void> {
   if (!supabase) {
     const b = demoGolferPool.find((x) => x.id === id);
-    if (b) { b.rate = Math.round((b.rate - (b.demand_add ?? 0)) * 100) / 100; b.demand_add = 0; b.requested_caddie = null; }
+    if (b && b.requested_caddie) { b.rate = Math.round((b.rate - (b.demand_add ?? 0)) * 100) / 100; b.demand_add = 0; b.requested_caddie = null; }
+    else if (b) demoDeclined.add(id);
     return;
   }
   must(await supabase.rpc('decline_loop', { p_booking: id }));

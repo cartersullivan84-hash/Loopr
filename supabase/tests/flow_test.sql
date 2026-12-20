@@ -117,3 +117,14 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
 select case when requested_caddie is null and demand_add = 0 and rate = 22.63 and caddie_share = 16.97 then 'ok' else 'FAIL' end as declined_goes_to_all from decline_loop(:req);
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
 select case when status = 'claimed' then 'ok' else 'FAIL' end as other_caddie_takes_declined from claim_loop(:req);
+
+-- Decline a loop open to all: hidden for that caddie only.
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select id as anyloop from create_booking((select id from courses where name='Belmont'), '2027-05-08 08:00-05', 18, 'single', false) \gset
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select case when requested_caddie is null then 'ok' else 'FAIL' end as decline_open_loop from decline_loop(:anyloop);
+select case when count(*) = 1 then 'ok' else 'FAIL' end as decline_saved from loop_declines where booking_id = :anyloop;
+do $$ begin perform claim_loop(currval('bookings_id_seq')); raise exception 'FAIL: claimed a declined loop'; exception when others then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: declined loop stays hidden (%)', sqlerrm; end $$;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select case when status = 'claimed' then 'ok' else 'FAIL' end as others_still_accept from claim_loop(:anyloop);

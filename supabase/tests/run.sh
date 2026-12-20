@@ -16,6 +16,7 @@ $P -f migrations/20261220000200_caddie_side.sql
 $P -f migrations/20261220000400_pick_caddie.sql
 $P -f migrations/20261220000500_caddie_online.sql
 $P -f migrations/20261220000600_auto_approve.sql
+$P -f migrations/20261220000700_decline_any.sql
 $P -f seed.sql
 $P -f tests/pricing_test.sql
 $P -f tests/flow_test.sql

@@ -185,7 +185,10 @@ export default function CaddieTab() {
           {forMe.length + openToAll.length === 0 && <Text style={s.sub}>No requests right now. New ones show up here instantly.</Text>}
           {openToAll.map((b) => (
             <LoopCard key={b.id} b={b}>
-              <Button title="Accept loop" busy={busyId === b.id} onPress={() => accept(b.id)} />
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}><Button kind="secondary" title="Decline" busy={busyId === b.id} onPress={() => decline(b.id)} /></View>
+                <View style={{ flex: 1 }}><Button title="Accept" busy={busyId === b.id} onPress={() => accept(b.id)} /></View>
+              </View>
             </LoopCard>
           ))}
         </>
