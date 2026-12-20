@@ -12,6 +12,7 @@ $P -f migrations/20261219000300_forecaddie.sql
 $P -f migrations/20261219000400_solo_forecaddie.sql
 $P -f migrations/20261220000000_tee_time_pricing.sql
 $P -f migrations/20261220000100_grants.sql
+$P -f migrations/20261220000200_caddie_side.sql
 $P -f seed.sql
 $P -f tests/pricing_test.sql
 $P -f tests/flow_test.sql

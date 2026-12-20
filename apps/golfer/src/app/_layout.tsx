@@ -11,6 +11,9 @@ export default function RootLayout() {
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
         <Stack.Screen name="book/[courseId]" options={{ headerShown: false }} />
         <Stack.Screen name="round/[id]" options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen name="caddie/apply" options={{ title: 'Become a caddie' }} />
+        <Stack.Screen name="caddie/test/[id]" options={{ title: 'Caddie test' }} />
+        <Stack.Screen name="owner" options={{ title: 'Owner tools' }} />
       </Stack>
     </AuthProvider>
   );

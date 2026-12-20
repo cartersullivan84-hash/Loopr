@@ -12,6 +12,8 @@ import { isDemo } from '../../lib/supabase';
 import { money } from '../../lib/pricing';
 import { serviceText, teeTimeText } from '../../lib/format';
 import { Button, ErrorText, s, colors } from '../../components/ui';
+import { Avatar, ContactButtons } from '../../components/people';
+import { roundContact, type Contact } from '../../lib/caddie';
 
 const STEPS: { status: Booking['status']; label: string }[] = [
   { status: 'claimed', label: 'Confirmed' },
@@ -20,10 +22,6 @@ const STEPS: { status: Booking['status']; label: string }[] = [
   { status: 'completed', label: 'Done' },
 ];
 const TIPS = [20, 30, 40];
-
-function initials(name: string | null) {
-  return (name ?? '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
-}
 
 function SearchBar() {
   const v = useRef(new Animated.Value(0)).current;
@@ -58,6 +56,7 @@ export default function Round() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [b, setB] = useState<Booking | null>(null);
   const [card, setCard] = useState<CaddieCard | null>(null);
+  const [contact, setContact] = useState<Contact | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
   const [nearby, setNearby] = useState<Record<number, number>>({});
   const [error, setError] = useState('');
@@ -73,6 +72,7 @@ export default function Round() {
       const found = all.find((x) => String(x.id) === id) ?? null;
       setB(found);
       if (found?.caddie_id) setCard(await getCaddieCard(found.id));
+      if (found && ['claimed', 'checked_in', 'on_course'].includes(found.status)) setContact(await roundContact(found.id));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -114,9 +114,7 @@ export default function Round() {
       <SafeAreaView style={s.screen}>
         <ScrollView contentContainerStyle={[s.pad, { paddingTop: 32 }]} keyboardShouldPersistTaps="handled">
           <View style={{ alignItems: 'center', gap: 10 }}>
-            <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ color: '#fff', fontSize: 30, fontWeight: '800' }}>{initials(card?.full_name ?? null)}</Text>
-            </View>
+            <Avatar name={card?.full_name} photo={card?.photo_url} size={84} />
             <Text style={{ fontSize: 24, fontWeight: '800', textAlign: 'center' }}>How was your round with {firstName}?</Text>
             <Text style={s.sub}>{b.courses?.name} · {teeTimeText(b.tee_time)}</Text>
           </View>
@@ -196,14 +194,16 @@ export default function Round() {
               </View>
 
               {card && (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: 12, backgroundColor: colors.soft }}>
-                  <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ color: '#fff', fontSize: 20, fontWeight: '800' }}>{initials(card.full_name)}</Text>
+                <View style={{ gap: 12, padding: 14, borderRadius: 12, backgroundColor: colors.soft }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+                    <Avatar name={card.full_name} photo={card.photo_url} size={56} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 17, fontWeight: '800' }}>{card.full_name}</Text>
+                      <Text style={s.sub}>{card.rating ? `★ ${Number(card.rating).toFixed(2)}` : 'New caddie'} · {card.loops} loops</Text>
+                    </View>
                   </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontSize: 17, fontWeight: '800' }}>{card.full_name}</Text>
-                    <Text style={s.sub}>{card.rating ? `★ ${Number(card.rating).toFixed(2)}` : 'New caddie'} · {card.loops} loops</Text>
-                  </View>
+                  {card.bio ? <Text>{card.bio}</Text> : null}
+                  {contact && b.status !== 'completed' && <ContactButtons name={contact.full_name} phone={contact.phone} />}
                 </View>
               )}
             </>

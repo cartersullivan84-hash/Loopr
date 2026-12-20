@@ -34,3 +34,42 @@ select case when tip = 30 then 'ok' else 'FAIL' end as tip_saved from finish_rou
 select case when stars = 5 then 'ok' else 'FAIL' end as rating_saved from ratings where booking_id = 1;
 select case when rating = 5 and loops = 1 then 'ok' else 'FAIL' end as caddie_card from caddie_card(1);
 select case when caddies = 1 then 'ok' else 'FAIL' end as caddies_nearby from caddies_per_course();
+
+-- ===== Caddie side (one app) =====
+reset request.jwt.claim.sub;
+insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000d1'), ('00000000-0000-0000-0000-0000000000ff');
+update profiles set role = 'owner', full_name = 'Owner' where id = '00000000-0000-0000-0000-0000000000ff';
+update profiles set full_name = 'Dana Applicant', phone = '630-555-0101' where id = '00000000-0000-0000-0000-0000000000d1';
+update profiles set full_name = 'Gary Golfer', phone = '630-555-0199' where id = '00000000-0000-0000-0000-00000000000a';
+
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select status from start_application('Caddied 2 summers at Medinah', '{"weekends": true}', array[(select id from courses where name = 'Belmont')]);
+do $$ begin perform submit_test('skills', array[2,1,1,1,1,1]); raise exception 'FAIL: skipped Test 1'; exception when others then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: Test 2 locked until Test 1 (%)', sqlerrm; end $$;
+select case when not passed and status = 'test_rules' then 'ok' else 'FAIL' end as test1_fail from submit_test('rules', array[0,0,0,0,0,0]);
+select case when passed and status = 'test_skills' then 'ok' else 'FAIL' end as test1_pass from submit_test('rules', array[2,1,1,1,1,2]);
+select case when passed and status = 'in_review' then 'ok' else 'FAIL' end as test2_pass from submit_test('skills', array[2,1,1,1,1,0]);
+do $$ begin perform review_caddie(auth.uid(), true); raise exception 'FAIL: applicant approved self'; exception when others then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: self-approval blocked (%)', sqlerrm; end $$;
+
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000ff';
+select case when count(*) = 1 then 'ok' else 'FAIL' end as owner_sees_queue from caddie_applicants() where status = 'in_review' and rules_score = 6;
+select case when status = 'approved' then 'ok' else 'FAIL' end as owner_approves from review_caddie('00000000-0000-0000-0000-0000000000d1', true);
+
+-- Golfer books at Belmont; the new caddie accepts it; both get contact info.
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select id as new_booking from create_booking((select id from courses where name='Belmont'), '2027-05-03 08:00-05', 18, 'single', false) \gset
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select case when status = 'claimed' then 'ok' else 'FAIL' end as new_caddie_claims from claim_loop(:new_booking);
+select case when full_name = 'Gary Golfer' and phone = '630-555-0199' then 'ok' else 'FAIL' end as caddie_gets_golfer_contact from round_contact(:new_booking);
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select case when full_name = 'Dana Applicant' and phone = '630-555-0101' then 'ok' else 'FAIL' end as golfer_gets_caddie_contact from round_contact(:new_booking);
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select case when count(*) = 0 then 'ok' else 'FAIL' end as stranger_gets_no_contact from round_contact(:new_booking);
+
+-- A caddie can't accept their own booking.
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select id as own_booking from create_booking((select id from courses where name='Belmont'), '2027-05-04 08:00-05', 18, 'single', false) \gset
+do $$ begin perform claim_loop(currval('bookings_id_seq')); raise exception 'FAIL: claimed own booking'; exception when others then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: own booking blocked (%)', sqlerrm; end $$;
+select case when upcoming = 1 then 'ok' else 'FAIL' end as caddie_stats from my_caddie_stats();
