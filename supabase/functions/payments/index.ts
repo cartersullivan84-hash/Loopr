@@ -39,6 +39,8 @@ function backTo(origin: unknown, path: string): string {
   return o + path;
 }
 
+const withParam = (path: string, p: string) => path + (path.includes('?') ? '&' : '?') + p;
+
 async function profileOf(id: string) {
   const { data, error } = await admin.from('profiles').select('*').eq('id', id).single();
   if (error) throw new Oops(error.message, 500);
@@ -117,14 +119,16 @@ Deno.serve(async (req) => {
 
     switch (body.action) {
       case 'card-setup': {
+        // Where to come back to in the app (the booking screen or Account). Only app paths.
+        const path = typeof body.return_path === 'string' && /^\/[A-Za-z0-9\/_\-?=&.]*$/.test(body.return_path) ? body.return_path : '/account';
         const customer = await customerFor(user.id, user.email);
         const session = await stripe.checkout.sessions.create({
           mode: 'setup',
           currency: 'usd',
           customer,
           payment_method_types: ['card'],
-          success_url: backTo(body.origin, '/account?card=done'),
-          cancel_url: backTo(body.origin, '/account'),
+          success_url: backTo(body.origin, withParam(path, 'card=done')),
+          cancel_url: backTo(body.origin, path),
         });
         return reply({ url: session.url });
       }

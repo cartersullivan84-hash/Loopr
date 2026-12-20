@@ -1,5 +1,5 @@
 // Book a caddie in two steps, like choosing a ride: 1) tee time + type of caddie, 2) pick the caddie (best rated first).
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,6 +7,7 @@ import CourseMap from '../../components/CourseMap';
 import { availableCaddies, caddiesNearby, createBooking, getProfile, listCourses, listHolidays, localDay, type AvailableCaddie, type Course } from '../../lib/api';
 import { caddiePrice, demandLabel, forecaddiePrice, isWeekendOrHoliday, money, withDemand } from '../../lib/pricing';
 import { Avatar } from '../../components/people';
+import { addCard, cardText, refreshCard } from '../../lib/payments';
 import { Button, Chip, ErrorText, s, colors } from '../../components/ui';
 
 const DAYS = 14;
@@ -26,7 +27,10 @@ const OPTIONS: { key: Choice; title: string; detail: string; icon: string }[] = 
 const CHOICE_LABEL: Record<Choice, string> = { single: 'Single bag', double: 'Double bag', fore: 'Forecaddie' };
 
 export default function ChooseCaddie() {
-  const { courseId } = useLocalSearchParams<{ courseId: string }>();
+  // Booking choices also live in the URL so they survive the trip to Stripe's card page and back.
+  const q = useLocalSearchParams<{ courseId: string; d?: string; t?: string; h?: string; c?: string; g?: string; o?: string; cd?: string; card?: string }>();
+  const { courseId } = q;
+  const num = (v: string | undefined, fallback: number) => (v != null && v !== '' && !isNaN(Number(v)) ? Number(v) : fallback);
   const [courses, setCourses] = useState<Course[]>([]);
   const [holidays, setHolidays] = useState<string[]>([]);
   const [nearby, setNearby] = useState<Record<number, number>>({});
@@ -36,18 +40,19 @@ export default function ChooseCaddie() {
     d.setDate(d.getDate() + i + 1);
     return d;
   }), []);
-  const [day, setDay] = useState(0);
-  const [time, setTime] = useState(4); // 8:00 AM
-  const [holes, setHoles] = useState<9 | 18>(18);
-  const [choice, setChoice] = useState<Choice>('single');
-  const [golfers, setGolfers] = useState(4);
-  const [outing, setOuting] = useState(false);
+  const [day, setDay] = useState(() => Math.min(DAYS - 1, num(q.d, 0)));
+  const [time, setTime] = useState(() => Math.min(TIMES.length - 1, num(q.t, 4))); // 8:00 AM
+  const [holes, setHoles] = useState<9 | 18>(q.h === '9' ? 9 : 18);
+  const [choice, setChoice] = useState<Choice>(q.c === 'double' || q.c === 'fore' ? q.c : 'single');
+  const [golfers, setGolfers] = useState(() => Math.max(1, Math.min(4, num(q.g, 4))));
+  const [outing, setOuting] = useState(q.o === '1');
+  const [card, setCard] = useState<string | null>(null);
+  const [cardBusy, setCardBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [step, setStep] = useState<'details' | 'pick'>('details');
   const [caddies, setCaddies] = useState<AvailableCaddie[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null); // caddie id, or null = any available
-  const [needCard, setNeedCard] = useState(false);
 
   useEffect(() => {
     Promise.all([listCourses(), listHolidays()])
@@ -57,6 +62,25 @@ export default function ChooseCaddie() {
   }, []);
 
   const course = courses.find((c) => String(c.id) === courseId);
+  const keepPick = useRef<string | null | undefined>(q.cd === undefined ? undefined : q.cd === 'any' ? null : q.cd);
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!course || resumed.current || q.card !== 'done') return;
+    resumed.current = true;
+    refreshCard().catch(() => {}).finally(() => choose());
+  }, [course]);
+
+  async function onAddCard() {
+    if (!course) return;
+    setError(''); setCardBusy(true);
+    try {
+      const back = `/book/${course.id}?d=${day}&t=${time}&h=${holes}&c=${choice}&g=${golfers}&o=${outing ? 1 : 0}&cd=${picked ?? 'any'}`;
+      await addCard(back);
+      const c = await refreshCard(); // demo mode: the card is saved right away
+      setCard(cardText(c.brand, c.last4));
+    } catch (e) { setError((e as Error).message); }
+    finally { setCardBusy(false); }
+  }
   const date = days[day];
   const weekend = isWeekendOrHoliday(localDay(date), holidays);
 
@@ -68,13 +92,13 @@ export default function ChooseCaddie() {
 
   async function choose() {
     if (!course) return;
-    setError(''); setBusy(true); setCaddies(null); setNeedCard(false);
+    setError(''); setBusy(true); setCaddies(null);
     try {
-      const me = await getProfile();
-      if (!me.card_last4) { setNeedCard(true); return; }
-      const list = await availableCaddies(course.id, teeTimeDate());
+      const [me, list] = await Promise.all([getProfile(), availableCaddies(course.id, teeTimeDate())]);
+      setCard(cardText(me.card_brand, me.card_last4));
       setCaddies(list);
-      setPicked(list[0]?.caddie_id ?? null);
+      setPicked(keepPick.current !== undefined && list.some((c) => c.caddie_id === keepPick.current) ? keepPick.current! : list[0]?.caddie_id ?? null);
+      keepPick.current = undefined;
       setStep('pick');
     } catch (e) {
       setError((e as Error).message);
@@ -177,7 +201,16 @@ export default function ChooseCaddie() {
             </ScrollView>
             <View style={{ padding: 16, paddingBottom: 24, borderTopWidth: 1, borderTopColor: colors.line, gap: 8 }}>
               <ErrorText>{error}</ErrorText>
-              <Button title={`Request ${pickedCaddie ? firstName(pickedCaddie.full_name) : 'any caddie'} · ${money(finalPrice!.rate)}`} onPress={request} busy={busy} />
+              <Pressable accessibilityRole="button" accessibilityLabel={card ? `Payment: ${card}. Change` : 'Add payment method'} onPress={onAddCard} disabled={cardBusy}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }}>
+                <Text style={{ fontSize: 20 }}>💳</Text>
+                <Text style={{ flex: 1, fontWeight: '700' }}>{cardBusy ? 'Opening…' : card ?? 'Add payment method'}</Text>
+                <Text style={{ fontWeight: '700', textDecorationLine: 'underline' }}>{card ? 'Change' : 'Add'}</Text>
+              </Pressable>
+              {card
+                ? <Button title={`Request ${pickedCaddie ? firstName(pickedCaddie.full_name) : 'any caddie'} · ${money(finalPrice!.rate)}`} onPress={request} busy={busy} />
+                : <Button title="Add payment method" onPress={onAddCard} busy={cardBusy} />}
+              <Text style={[s.sub, { textAlign: 'center', fontSize: 12 }]}>You’re charged after your round. Tip is added then.</Text>
             </View>
           </>
           ) : (
@@ -261,12 +294,6 @@ export default function ChooseCaddie() {
               <Text style={[s.sub, { textAlign: 'center' }]}>
                 {days[day].toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })} · {timeLabel(TIMES[time])} · tip after the round
               </Text>
-              {needCard && (
-                <View style={{ gap: 8 }}>
-                  <Text style={{ textAlign: 'center', fontWeight: '700' }}>Add a card first. You’re only charged after your round.</Text>
-                  <Button kind="secondary" title="Add a card in Account" onPress={() => router.navigate('/account')} />
-                </View>
-              )}
               <Button title={`Choose your ${choice === 'fore' ? 'forecaddie' : 'caddie'} · from ${money(price!.rate)}`} onPress={choose} busy={busy} />
             </View>
           </>

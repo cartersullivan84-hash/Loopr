@@ -28,9 +28,9 @@ function go(url: string) {
 }
 
 /** Opens Stripe's secure page to save a card. Returns when the page is opening. */
-export async function addCard(): Promise<void> {
+export async function addCard(returnPath = '/account'): Promise<void> {
   if (!supabase) { saveDemoCard('visa', '4242'); return; }
-  const { url } = await call<{ url: string }>('card-setup', { origin: origin() });
+  const { url } = await call<{ url: string }>('card-setup', { origin: origin(), return_path: returnPath });
   go(url);
 }
 
