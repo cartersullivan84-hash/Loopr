@@ -5,7 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CourseMap from '../../components/CourseMap';
 import { caddiesNearby, createBooking, listCourses, listHolidays, localDay, type Course } from '../../lib/api';
-import { caddiePrice, forecaddiePerGolfer, forecaddiePrice, isWeekendOrHoliday, money } from '../../lib/pricing';
+import { caddiePrice, forecaddiePrice, isWeekendOrHoliday, money } from '../../lib/pricing';
 import { Button, Chip, ErrorText, s, colors } from '../../components/ui';
 
 const DAYS = 14;
@@ -137,7 +137,7 @@ export default function ChooseCaddie() {
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
                       <Text style={{ fontSize: 17, fontWeight: '800' }}>{money(p.rate)}</Text>
-                      {o.key === 'fore' && golfers > 1 && <Text style={s.sub}>{money(forecaddiePerGolfer(course.green_fee_18, holes))}/golfer</Text>}
+                      {o.key === 'fore' && golfers > 1 && <Text style={s.sub}>{money(Math.round((p.rate / golfers) * 100) / 100)} each</Text>}
                     </View>
                   </Pressable>
                 );

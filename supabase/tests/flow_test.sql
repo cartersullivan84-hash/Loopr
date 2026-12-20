@@ -6,7 +6,7 @@ insert into caddie_courses select '00000000-0000-0000-0000-00000000000b', id fro
 
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 -- Saturday 8am Chicago time: weekend add-on applies
-select case when rate = 63 then 'ok' else 'FAIL' end as weekend_booking, rate from create_booking((select id from courses where name='Belmont'), '2027-05-01 08:00-05', 18, 'single', false);
+select case when rate = 37.63 then 'ok' else 'FAIL' end as weekend_booking, rate from create_booking((select id from courses where name='Belmont'), '2027-05-01 08:00-05', 18, 'single', false);
 
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 do $$ begin perform claim_loop(1); raise exception 'FAIL: unapproved caddie claimed'; exception when others then

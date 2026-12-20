@@ -12,10 +12,11 @@ Book a caddie at public golf courses in Chicago's west suburbs. Two apps on one 
 - **Next.js** for the website and owner admin (coming)
 - **Stripe Connect Express** to pay caddies 75% of the rate plus 100% of tips
 
-## Pricing (server-side, `caddie_price` in the migration)
-1. 18 holes: max($48, half the course's green fee).
-2. 9 holes: max($30, half the 18-hole rate).
-3. Double bag: 1.67x, rounded to 50 cents.
+## Pricing (server-side, `loop_price`; Carter, 2026-12-20)
+Every price is a percent of the tee time (the course's green fee per golfer). No minimums.
+1. Single bag: 73% of the tee time. Double bag: 110%.
+2. Forecaddie: 40% for 1 golfer, plus 12% of the tee time for each extra golfer (52%, 64%, 76%).
+3. 9 holes uses half the 18-hole green fee as the tee time.
 4. +$15 weekends and holidays; +$25 tournaments and outings.
 5. Owners keep 25% of the rate; the caddie keeps 75% and all tips.
 
