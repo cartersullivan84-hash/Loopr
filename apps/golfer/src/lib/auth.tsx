@@ -10,6 +10,9 @@ type AuthState = {
   signOut: () => Promise<void>;
 };
 
+const friendly = (m: string) =>
+  /failed to fetch|network/i.test(m) ? "Can't reach Loopr right now. Check your internet connection and try again." : m;
+
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -33,7 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async signIn(e, password) {
       if (!supabase) return setEmail(e || 'demo@loopr.app');
       const { error } = await supabase.auth.signInWithPassword({ email: e, password });
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(friendly(error.message));
     },
     async signUp(e, password, fullName, phone) {
       if (!supabase) {
@@ -45,7 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         password,
         options: { data: { full_name: fullName, phone } },
       });
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(friendly(error.message));
       return { needsConfirm: !data.session };
     },
     async signOut() {
