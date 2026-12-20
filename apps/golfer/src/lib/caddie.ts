@@ -38,6 +38,7 @@ export const TESTS: { id: 'rules' | 'skills'; name: string; qs: [string, string[
 const DEMO_KEY: Record<'rules' | 'skills', number[]> = { rules: [2, 1, 1, 1, 1, 2], skills: [2, 1, 1, 1, 1, 1] };
 let demoApp: Application | null = null;
 const demoClaimed = new Set<number>();
+let demoOnline = false;
 const demoGolferPool: Booking[] = [];
 
 function seedDemoOpenLoops() {
@@ -48,7 +49,9 @@ function seedDemoOpenLoops() {
       status: 'open', caddie_id: null, base: rate, weekend_add: 0, outing_add: 0, rate, tip: 0,
       courses: { name: demoCourses.find((c) => c.id === courseId)!.name } };
   };
-  demoGolferPool.push(mk(901, 6, 1, 8, 22.63, 'caddie', 1), mk(902, 4, 2, 7, 94.17, 'caddie', 1), mk(903, 4, 3, 9, 98.04, 'forecaddie', 4));
+  const req = mk(904, 4, 1, 10, 96.17, 'caddie', 1);
+  req.requested_caddie = 'demo'; req.demand_add = 2; req.golfer = { full_name: 'Gary Golfer' };
+  demoGolferPool.push(req, mk(901, 6, 1, 8, 22.63, 'caddie', 1), mk(902, 4, 2, 7, 94.17, 'caddie', 1), mk(903, 4, 3, 9, 98.04, 'forecaddie', 4));
 }
 
 // ---------- application ----------
@@ -89,7 +92,7 @@ export async function openLoops(): Promise<Booking[]> {
     return demoGolferPool.filter((b) => b.status === 'open' && demoApp?.courses.includes(b.course_id));
   }
   const { data: auth } = await supabase.auth.getUser();
-  return must(await supabase.from('bookings').select('*, courses(name)').eq('status', 'open')
+  return must(await supabase.from('bookings').select('*, courses(name), golfer:profiles!bookings_golfer_id_fkey(full_name)').eq('status', 'open')
     .neq('golfer_id', auth.user?.id ?? '').gte('tee_time', new Date().toISOString()).order('tee_time'));
 }
 
@@ -108,6 +111,29 @@ export async function acceptLoop(id: number): Promise<void> {
     return;
   }
   must(await supabase.rpc('claim_loop', { p_booking: id }));
+}
+
+/** Decline a request sent to you; it goes to every caddie at the course at the standard price. */
+export async function declineLoop(id: number): Promise<void> {
+  if (!supabase) {
+    const b = demoGolferPool.find((x) => x.id === id);
+    if (b) { b.rate = Math.round((b.rate - (b.demand_add ?? 0)) * 100) / 100; b.demand_add = 0; b.requested_caddie = null; }
+    return;
+  }
+  must(await supabase.rpc('decline_loop', { p_booking: id }));
+}
+
+/** Online = golfers can pick you in "Choose your caddie". */
+export async function isOnline(): Promise<boolean> {
+  if (!supabase) return demoOnline;
+  const { data: auth } = await supabase.auth.getUser();
+  const row = must(await supabase.from('profiles').select('available').eq('id', auth.user?.id ?? '').single()) as { available: boolean };
+  return row.available;
+}
+
+export async function setOnline(on: boolean): Promise<boolean> {
+  if (!supabase) { demoOnline = on; return on; }
+  return must(await supabase.rpc('set_available', { p_on: on })) as boolean;
 }
 
 export async function nextStep(id: number): Promise<void> {

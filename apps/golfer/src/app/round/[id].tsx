@@ -166,11 +166,11 @@ export default function Round() {
           {b.status === 'open' && (
             <>
               <Text style={{ fontSize: 22, fontWeight: '800' }}>
-                {requestedName ? `Waiting for ${requestedName.split(' ')[0]} to accept` : `Finding your ${b.service === 'forecaddie' ? 'forecaddie' : 'caddie'}`}
+                {b.requested_caddie && requestedName ? `Waiting for ${requestedName.split(' ')[0]} to accept` : `Finding your ${b.service === 'forecaddie' ? 'forecaddie' : 'caddie'}`}
               </Text>
               <SearchBar />
               <Text style={s.sub}>
-                {requestedName
+                {b.requested_caddie && requestedName
                   ? `We sent your request to ${requestedName}. You'll get a text-style alert here when they accept.`
                   : `We sent your request to ${nearby[b.course_id] ? `${nearby[b.course_id]} caddies` : 'caddies'} at ${b.courses?.name}. This usually takes a few minutes.`}
               </Text>

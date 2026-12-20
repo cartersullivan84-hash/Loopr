@@ -64,7 +64,7 @@ export const s = StyleSheet.create({
   sub: { fontSize: 15, color: colors.grey },
   section: { fontSize: 18, fontWeight: '700' },
   label: { fontSize: 14, fontWeight: '600' },
-  input: { backgroundColor: colors.soft, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16 },
+  input: { backgroundColor: colors.soft, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: colors.ink },
   btn: { borderRadius: 8, paddingVertical: 15, alignItems: 'center' },
   btnPrimary: { backgroundColor: colors.ink },
   btnSecondary: { backgroundColor: colors.soft },

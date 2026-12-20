@@ -3,6 +3,7 @@ insert into auth.users (id) values ('00000000-0000-0000-0000-00000000000a'), ('0
 update profiles set role = 'caddie' where id in ('00000000-0000-0000-0000-00000000000b','00000000-0000-0000-0000-00000000000c');
 insert into caddie_applications (user_id, status) values ('00000000-0000-0000-0000-00000000000b','approved'), ('00000000-0000-0000-0000-00000000000c','test_rules');
 insert into caddie_courses select '00000000-0000-0000-0000-00000000000b', id from courses where name = 'Belmont';
+update profiles set available = true where id = '00000000-0000-0000-0000-00000000000b';
 
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 -- Saturday 8am Chicago time: weekend add-on applies
@@ -75,6 +76,14 @@ do $$ begin perform claim_loop(currval('bookings_id_seq')); raise exception 'FAI
 select case when upcoming = 1 then 'ok' else 'FAIL' end as caddie_stats from my_caddie_stats();
 
 -- ===== Pick your caddie =====
+-- Dana is offline, so only caddie b shows on a free day; then Dana goes online.
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select case when count(*) = 1 then 'ok' else 'FAIL' end as offline_caddie_hidden
+  from available_caddies((select id from courses where name='Belmont'), '2027-05-05 08:00-05');
+do $$ begin perform set_available(true); raise exception 'FAIL: golfer went online'; exception when others then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: non-caddie cannot go online (%)', sqlerrm; end $$;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select case when set_available(true) then 'ok' else 'FAIL' end as caddie_goes_online;
 select case when demand_add(5.0, 186) = 4 and demand_add(4.85, 61) = 2 and demand_add(4.7, 300) = 0 and demand_add(null, 0) = 0
   then 'ok' else 'FAIL' end as demand_tiers;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
@@ -94,3 +103,17 @@ do $$ begin perform claim_loop(currval('bookings_id_seq')); raise exception 'FAI
   if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: only the picked caddie can accept (%)', sqlerrm; end $$;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
 select case when status = 'claimed' then 'ok' else 'FAIL' end as picked_caddie_accepts from claim_loop(:picked);
+
+-- Decline: Dana is requested, declines; the loop opens to everyone without the add-on.
+reset request.jwt.claim.sub;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select id as req from create_booking((select id from courses where name='Belmont'), '2027-05-06 08:00-05', 18, 'single', false, 'caddie', 1, '00000000-0000-0000-0000-0000000000d1') \gset
+reset request.jwt.claim.sub;
+update bookings set demand_add = 2, rate = rate + 2 where id = :req;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+do $$ begin perform decline_loop(currval('bookings_id_seq')); raise exception 'FAIL: wrong caddie declined'; exception when others then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: only the requested caddie can decline (%)', sqlerrm; end $$;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select case when requested_caddie is null and demand_add = 0 and rate = 22.63 and caddie_share = 16.97 then 'ok' else 'FAIL' end as declined_goes_to_all from decline_loop(:req);
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select case when status = 'claimed' then 'ok' else 'FAIL' end as other_caddie_takes_declined from claim_loop(:req);

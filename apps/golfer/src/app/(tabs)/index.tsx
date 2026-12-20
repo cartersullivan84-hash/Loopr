@@ -54,7 +54,7 @@ export default function Home() {
               onChangeText={setQuery}
               placeholder="Where are you playing?"
               placeholderTextColor="#555"
-              style={{ flex: 1, fontSize: 18, fontWeight: '700', paddingVertical: 14 }}
+              style={{ flex: 1, fontSize: 18, fontWeight: '700', paddingVertical: 14, color: '#000' }}
               accessibilityLabel="Search courses"
             />
           </View>

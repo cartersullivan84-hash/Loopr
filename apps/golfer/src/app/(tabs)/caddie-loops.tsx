@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { getProfile, type Booking, type Profile } from '../../lib/api';
-import { acceptLoop, caddieStats, myLoops, nextStep, openLoops, roundContact, watchLoops, type CaddieStats, type Contact } from '../../lib/caddie';
+import { acceptLoop, caddieStats, declineLoop, isOnline, myLoops, nextStep, openLoops, roundContact, setOnline, watchLoops, type CaddieStats, type Contact } from '../../lib/caddie';
 import { money } from '../../lib/pricing';
 import { serviceText, teeTimeText } from '../../lib/format';
 import { Avatar, ContactButtons } from '../../components/people';
@@ -71,11 +71,13 @@ export default function CaddieTab() {
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [online, setOnlineState] = useState(false);
+  const [toggling, setToggling] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [o, m, st, p] = await Promise.all([openLoops(), myLoops(), caddieStats(), getProfile()]);
-      setOpen(o); setMine(m); setStats(st); setMe(p); setError('');
+      const [o, m, st, p, on] = await Promise.all([openLoops(), myLoops(), caddieStats(), getProfile(), isOnline()]);
+      setOpen(o); setMine(m); setStats(st); setMe(p); setOnlineState(on); setError('');
     } catch (e) {
       setError((e as Error).message);
     }
@@ -96,6 +98,22 @@ export default function CaddieTab() {
     }
   }
 
+  async function toggleOnline() {
+    setToggling(true); setError('');
+    try { setOnlineState(await setOnline(!online)); await load(); }
+    catch (e) { setError((e as Error).message); }
+    finally { setToggling(false); }
+  }
+
+  async function decline(id: number) {
+    setBusyId(id); setError('');
+    try { await declineLoop(id); await load(); }
+    catch (e) { setError((e as Error).message); await load(); }
+    finally { setBusyId(null); }
+  }
+
+  const forMe = open.filter((b) => me && b.requested_caddie === me.id);
+  const openToAll = open.filter((b) => !b.requested_caddie);
   const active = mine.filter((b) => ['claimed', 'checked_in', 'on_course'].includes(b.status));
   const past = mine.filter((b) => !['claimed', 'checked_in', 'on_course'].includes(b.status));
 
@@ -124,8 +142,22 @@ export default function CaddieTab() {
       </View>
       <Text style={s.sub}>Total earned: {money(Number(stats?.earned ?? 0))} (your 75% plus tips)</Text>
 
+      <Pressable accessibilityRole="switch" accessibilityState={{ checked: online, busy: toggling }} accessibilityLabel="Available for loops"
+        onPress={toggleOnline} disabled={toggling}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 14, backgroundColor: online ? colors.green : '#000' }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ color: '#fff', fontSize: 18, fontWeight: '800' }}>{online ? 'You’re online' : 'You’re offline'}</Text>
+          <Text style={{ color: '#fff', opacity: 0.85 }}>
+            {online ? 'Golfers can pick you for tee times at your courses.' : 'Go online so golfers can book you.'}
+          </Text>
+        </View>
+        <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 999, backgroundColor: '#fff' }}>
+          <Text style={{ fontWeight: '800' }}>{toggling ? '…' : online ? 'Go offline' : 'Go online'}</Text>
+        </View>
+      </Pressable>
+
       <View style={{ flexDirection: 'row', backgroundColor: colors.soft, borderRadius: 999, padding: 4 }}>
-        {([['open', `Open loops (${open.length})`], ['mine', `My loops (${active.length})`]] as const).map(([k, label]) => (
+        {([['open', `Requests (${online ? forMe.length + openToAll.length : 0})`], ['mine', `My loops (${active.length})`]] as const).map(([k, label]) => (
           <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: tab === k }} onPress={() => setTab(k)}
             style={{ flex: 1, paddingVertical: 10, borderRadius: 999, alignItems: 'center', backgroundColor: tab === k ? '#fff' : 'transparent' }}>
             <Text style={{ fontWeight: '700' }}>{label}</Text>
@@ -135,13 +167,29 @@ export default function CaddieTab() {
 
       <ErrorText>{error}</ErrorText>
 
-      {tab === 'open' && (open.length === 0
-        ? <Text style={s.sub}>No open loops at your courses right now. New requests show up here instantly.</Text>
-        : open.map((b) => (
-          <LoopCard key={b.id} b={b}>
-            <Button title="Accept loop" busy={busyId === b.id} onPress={() => accept(b.id)} />
-          </LoopCard>
-        )))}
+      {tab === 'open' && !online && (
+        <Text style={s.sub}>You’re offline. Go online to get requests from golfers and see open loops at your courses.</Text>
+      )}
+      {tab === 'open' && online && (
+        <>
+          {forMe.length > 0 && <Text style={{ fontSize: 17, fontWeight: '800' }}>Golfers picked you</Text>}
+          {forMe.map((b) => (
+            <LoopCard key={b.id} b={b}>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}><Button kind="secondary" title="Decline" busy={busyId === b.id} onPress={() => decline(b.id)} /></View>
+                <View style={{ flex: 1 }}><Button title="Accept" busy={busyId === b.id} onPress={() => accept(b.id)} /></View>
+              </View>
+            </LoopCard>
+          ))}
+          {forMe.length > 0 && openToAll.length > 0 && <Text style={{ fontSize: 17, fontWeight: '800', marginTop: 8 }}>Open to all caddies</Text>}
+          {forMe.length + openToAll.length === 0 && <Text style={s.sub}>No requests right now. New ones show up here instantly.</Text>}
+          {openToAll.map((b) => (
+            <LoopCard key={b.id} b={b}>
+              <Button title="Accept loop" busy={busyId === b.id} onPress={() => accept(b.id)} />
+            </LoopCard>
+          ))}
+        </>
+      )}
 
       {tab === 'mine' && (
         <>
