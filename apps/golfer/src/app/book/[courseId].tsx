@@ -1,11 +1,12 @@
-// Choose your caddie: like choosing a ride type, with each option's price side by side.
+// Book a caddie in two steps, like choosing a ride: 1) tee time + type of caddie, 2) pick the caddie (best rated first).
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CourseMap from '../../components/CourseMap';
-import { caddiesNearby, createBooking, listCourses, listHolidays, localDay, type Course } from '../../lib/api';
-import { caddiePrice, forecaddiePrice, isWeekendOrHoliday, money } from '../../lib/pricing';
+import { availableCaddies, caddiesNearby, createBooking, listCourses, listHolidays, localDay, type AvailableCaddie, type Course } from '../../lib/api';
+import { caddiePrice, demandLabel, forecaddiePrice, isWeekendOrHoliday, money, withDemand } from '../../lib/pricing';
+import { Avatar } from '../../components/people';
 import { Button, Chip, ErrorText, s, colors } from '../../components/ui';
 
 const DAYS = 14;
@@ -43,6 +44,9 @@ export default function ChooseCaddie() {
   const [outing, setOuting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [step, setStep] = useState<'details' | 'pick'>('details');
+  const [caddies, setCaddies] = useState<AvailableCaddie[] | null>(null);
+  const [picked, setPicked] = useState<string | null>(null); // caddie id, or null = any available
 
   useEffect(() => {
     Promise.all([listCourses(), listHolidays()])
@@ -55,14 +59,35 @@ export default function ChooseCaddie() {
   const date = days[day];
   const weekend = isWeekendOrHoliday(localDay(date), holidays);
 
+  const teeTimeDate = () => {
+    const t = new Date(date);
+    t.setHours(TIMES[time].h, TIMES[time].m);
+    return t;
+  };
+
+  async function choose() {
+    if (!course) return;
+    setError(''); setBusy(true); setCaddies(null);
+    try {
+      const list = await availableCaddies(course.id, teeTimeDate());
+      setCaddies(list);
+      setPicked(list[0]?.caddie_id ?? null);
+      setStep('pick');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function request() {
     if (!course) return;
     setError('');
     setBusy(true);
     try {
-      const teeTime = new Date(date);
-      teeTime.setHours(TIMES[time].h, TIMES[time].m);
+      const teeTime = teeTimeDate();
       const b = await createBooking({
+        caddieId: picked,
         courseId: course.id, teeTime, holes, outing,
         bag: choice === 'double' ? 'double' : 'single',
         service: choice === 'fore' ? 'forecaddie' : 'caddie',
@@ -79,13 +104,16 @@ export default function ChooseCaddie() {
     ? forecaddiePrice(course.green_fee_18, holes, golfers, weekend, outing)
     : caddiePrice(course.green_fee_18, holes, c, weekend, outing);
   const price = priceFor(choice);
+  const pickedCaddie = caddies?.find((c) => c.caddie_id === picked) ?? null;
+  const finalPrice = price ? withDemand(price, pickedCaddie?.demand_add ?? 0) : null;
+  const firstName = (n: string | null) => (n ?? 'Caddie').split(' ')[0];
 
   return (
     <View style={s.screen}>
       <View style={{ height: '34%' }}>
         <CourseMap courses={courses} selectedId={course?.id} nearby={nearby} focus />
         <SafeAreaView edges={['top']} style={{ position: 'absolute', left: 12, top: 4 }}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()}
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => (step === 'pick' ? setStep('details') : router.back())}
             style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, elevation: 3 }}>
             <Text style={{ fontSize: 22, fontWeight: '700' }}>←</Text>
           </Pressable>
@@ -96,6 +124,60 @@ export default function ChooseCaddie() {
         {!course ? (
           <View style={s.pad}>{error ? <ErrorText>{error}</ErrorText> : <Text style={s.sub}>Loading…</Text>}</View>
         ) : (
+          step === 'pick' ? (
+          <>
+            <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
+              <View style={{ gap: 2 }}>
+                <Text style={{ fontSize: 22, fontWeight: '800' }}>Choose your {choice === 'fore' ? 'forecaddie' : 'caddie'}</Text>
+                <Text style={s.sub}>
+                  {course.name} · {days[day].toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · {timeLabel(TIMES[time])} · {CHOICE_LABEL[choice]}{choice === 'fore' ? ` (${golfers})` : ''}
+                </Text>
+                <Pressable accessibilityRole="button" onPress={() => setStep('details')}>
+                  <Text style={{ fontWeight: '700', textDecorationLine: 'underline', marginTop: 4 }}>Change time or type</Text>
+                </Pressable>
+              </View>
+              {caddies && caddies.length === 0 && (
+                <Text style={s.sub}>No one has this time open yet. Send it to every caddie at {course.name} and the first to accept gets it.</Text>
+              )}
+              {caddies?.map((c) => {
+                const sel = picked === c.caddie_id;
+                const tag = demandLabel(c.demand_add);
+                return (
+                  <Pressable key={c.caddie_id} accessibilityRole="button" accessibilityState={{ selected: sel }} onPress={() => setPicked(c.caddie_id)}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12, borderWidth: 2, borderColor: sel ? '#000' : 'transparent', backgroundColor: sel ? '#fff' : colors.soft }}>
+                    <Avatar name={c.full_name} photo={c.photo_url} size={52} />
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text numberOfLines={1} style={{ fontSize: 17, fontWeight: '800' }}>{c.full_name}</Text>
+                      <Text numberOfLines={1} style={s.sub}>{c.rating != null ? `★ ${c.rating.toFixed(2)} · ${c.loops} loops` : 'New caddie'}</Text>
+                      {tag && <Text style={{ fontSize: 13, fontWeight: '800' }}>{tag === 'Top rated' ? '🏆 ' : '🔥 '}{tag}</Text>}
+                      {!!c.bio && <Text numberOfLines={1} style={{ fontSize: 13, color: colors.grey }}>{c.bio}</Text>}
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={{ fontSize: 17, fontWeight: '800' }}>{money(withDemand(price!, c.demand_add).rate)}</Text>
+                      {c.demand_add > 0 && <Text style={s.sub}>+{money(c.demand_add)}</Text>}
+                    </View>
+                  </Pressable>
+                );
+              })}
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: picked === null }} onPress={() => setPicked(null)}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12, borderWidth: 2, borderColor: picked === null ? '#000' : 'transparent', backgroundColor: picked === null ? '#fff' : colors.soft }}>
+                <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ fontSize: 24 }}>⚡</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 17, fontWeight: '800' }}>Any available caddie</Text>
+                  <Text style={s.sub}>Sent to everyone at {course.name}. First to accept.</Text>
+                </View>
+                <Text style={{ fontSize: 17, fontWeight: '800' }}>{money(price!.rate)}</Text>
+              </Pressable>
+              <Text style={s.sub}>Top rated and popular caddies are in higher demand, so they cost a couple of dollars more.</Text>
+            </ScrollView>
+            <View style={{ padding: 16, paddingBottom: 24, borderTopWidth: 1, borderTopColor: colors.line, gap: 8 }}>
+              <ErrorText>{error}</ErrorText>
+              <Button title={`Request ${pickedCaddie ? firstName(pickedCaddie.full_name) : 'any caddie'} · ${money(finalPrice!.rate)}`} onPress={request} busy={busy} />
+            </View>
+          </>
+          ) : (
           <>
             <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
               <View style={{ alignItems: 'center', gap: 2 }}>
@@ -176,9 +258,10 @@ export default function ChooseCaddie() {
               <Text style={[s.sub, { textAlign: 'center' }]}>
                 {days[day].toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })} · {timeLabel(TIMES[time])} · tip after the round
               </Text>
-              <Button title={`Request ${CHOICE_LABEL[choice]} · ${money(price!.rate)}`} onPress={request} busy={busy} />
+              <Button title={`Choose your ${choice === 'fore' ? 'forecaddie' : 'caddie'} · from ${money(price!.rate)}`} onPress={choose} busy={busy} />
             </View>
           </>
+          )
         )}
       </View>
     </View>

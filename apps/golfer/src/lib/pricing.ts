@@ -52,4 +52,21 @@ export function isWeekendOrHoliday(day: string, holidays: string[]): boolean {
   return dow === 0 || dow === 6 || holidays.includes(day);
 }
 
+/** In-demand caddies cost a little more (Carter, 2026-12-20). Mirrors demand_add() on the server. */
+export function demandAdd(rating: number | null, loops: number): number {
+  const r = rating ?? 0;
+  if (r >= 4.95 && loops >= 100) return 4;
+  if (r >= 4.8 && loops >= 25) return 2;
+  return 0;
+}
+export const demandLabel = (add: number) => (add >= 4 ? 'Top rated' : add >= 2 ? 'Popular' : null);
+
+/** A price with the caddie's demand add-on included (same 75/25 split). */
+export function withDemand(p: Price, add: number): Price {
+  if (!add) return p;
+  const rate = round2(p.rate + add);
+  const ownerCut = round2(rate * 0.25);
+  return { ...p, rate, ownerCut, caddieShare: round2(rate - ownerCut) };
+}
+
 export const money = (n: number) => `$${n % 1 === 0 ? n.toFixed(0) : n.toFixed(2)}`;

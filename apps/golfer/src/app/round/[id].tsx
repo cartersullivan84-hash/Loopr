@@ -5,7 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CourseMap from '../../components/CourseMap';
 import {
-  cancelBooking, caddiesNearby, demoAdvance, finishRound, getCaddieCard, listCourses, myBookings, watchBooking,
+  cancelBooking, caddiesNearby, demoAdvance, demoRequestedName, finishRound, getCaddieCard, listCourses, myBookings, watchBooking,
   type Booking, type CaddieCard, type Course,
 } from '../../lib/api';
 import { isDemo } from '../../lib/supabase';
@@ -57,6 +57,7 @@ export default function Round() {
   const [b, setB] = useState<Booking | null>(null);
   const [card, setCard] = useState<CaddieCard | null>(null);
   const [contact, setContact] = useState<Contact | null>(null);
+  const [requestedName, setRequestedName] = useState<string | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
   const [nearby, setNearby] = useState<Record<number, number>>({});
   const [error, setError] = useState('');
@@ -71,6 +72,7 @@ export default function Round() {
       const all = await myBookings();
       const found = all.find((x) => String(x.id) === id) ?? null;
       setB(found);
+      if (found) setRequestedName(found.requested?.full_name ?? demoRequestedName(found.id));
       if (found?.caddie_id) setCard(await getCaddieCard(found.id));
       if (found && ['claimed', 'checked_in', 'on_course'].includes(found.status)) setContact(await roundContact(found.id));
     } catch (e) {
@@ -163,10 +165,14 @@ export default function Round() {
         <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
           {b.status === 'open' && (
             <>
-              <Text style={{ fontSize: 22, fontWeight: '800' }}>Finding your {b.service === 'forecaddie' ? 'forecaddie' : 'caddie'}</Text>
+              <Text style={{ fontSize: 22, fontWeight: '800' }}>
+                {requestedName ? `Waiting for ${requestedName.split(' ')[0]} to accept` : `Finding your ${b.service === 'forecaddie' ? 'forecaddie' : 'caddie'}`}
+              </Text>
               <SearchBar />
               <Text style={s.sub}>
-                We sent your request to {nearby[b.course_id] ? `${nearby[b.course_id]} caddies` : 'caddies'} at {b.courses?.name}. This usually takes a few minutes.
+                {requestedName
+                  ? `We sent your request to ${requestedName}. You'll get a text-style alert here when they accept.`
+                  : `We sent your request to ${nearby[b.course_id] ? `${nearby[b.course_id]} caddies` : 'caddies'} at ${b.courses?.name}. This usually takes a few minutes.`}
               </Text>
             </>
           )}
@@ -216,6 +222,7 @@ export default function Round() {
             <View style={s.row}><Text>{serviceText(b)}</Text><Text>{money(Number(b.base))}</Text></View>
             {Number(b.weekend_add) > 0 && <View style={s.row}><Text>Weekend or holiday</Text><Text>+{money(Number(b.weekend_add))}</Text></View>}
             {Number(b.outing_add) > 0 && <View style={s.row}><Text>Tournament or outing</Text><Text>+{money(Number(b.outing_add))}</Text></View>}
+            {Number(b.demand_add ?? 0) > 0 && <View style={s.row}><Text>In-demand caddie</Text><Text>+{money(Number(b.demand_add))}</Text></View>}
             {Number(b.tip) > 0 && <View style={s.row}><Text>Tip</Text><Text>{money(Number(b.tip))}</Text></View>}
             <View style={s.row}><Text style={{ fontWeight: '800' }}>Total</Text><Text style={{ fontWeight: '800' }}>{money(total)}</Text></View>
           </View>

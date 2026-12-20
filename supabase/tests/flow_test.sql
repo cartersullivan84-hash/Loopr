@@ -73,3 +73,24 @@ select id as own_booking from create_booking((select id from courses where name=
 do $$ begin perform claim_loop(currval('bookings_id_seq')); raise exception 'FAIL: claimed own booking'; exception when others then
   if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: own booking blocked (%)', sqlerrm; end $$;
 select case when upcoming = 1 then 'ok' else 'FAIL' end as caddie_stats from my_caddie_stats();
+
+-- ===== Pick your caddie =====
+select case when demand_add(5.0, 186) = 4 and demand_add(4.85, 61) = 2 and demand_add(4.7, 300) = 0 and demand_add(null, 0) = 0
+  then 'ok' else 'FAIL' end as demand_tiers;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+-- Dana (d1) has a loop at 8am on May 3, so only caddie b is free at 10am.
+select case when count(*) = 1 and bool_and(caddie_id = '00000000-0000-0000-0000-00000000000b') then 'ok' else 'FAIL' end as busy_caddie_hidden
+  from available_caddies((select id from courses where name='Belmont'), '2027-05-03 10:00-05');
+-- On a free day both show, rated caddie first.
+select case when string_agg(caddie_id::text, ',' order by ord) = '00000000-0000-0000-0000-00000000000b,00000000-0000-0000-0000-0000000000d1' then 'ok' else 'FAIL' end as best_rated_first
+  from (select caddie_id, row_number() over () ord from available_caddies((select id from courses where name='Belmont'), '2027-05-05 08:00-05')) x;
+do $$ begin perform create_booking((select id from courses where name='Belmont'), '2027-05-03 09:00-05', 18, 'single', false, 'caddie', 1, '00000000-0000-0000-0000-0000000000d1');
+  raise exception 'FAIL: booked a busy caddie'; exception when others then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: busy caddie blocked (%)', sqlerrm; end $$;
+select id as picked from create_booking((select id from courses where name='Belmont'), '2027-05-05 08:00-05', 18, 'single', false, 'caddie', 1, '00000000-0000-0000-0000-00000000000b') \gset
+select case when requested_caddie = '00000000-0000-0000-0000-00000000000b' and rate = 22.63 and demand_add = 0 then 'ok' else 'FAIL' end as picked_booking from bookings where id = :picked;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+do $$ begin perform claim_loop(currval('bookings_id_seq')); raise exception 'FAIL: other caddie took a requested loop'; exception when others then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: only the picked caddie can accept (%)', sqlerrm; end $$;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select case when status = 'claimed' then 'ok' else 'FAIL' end as picked_caddie_accepts from claim_loop(:picked);

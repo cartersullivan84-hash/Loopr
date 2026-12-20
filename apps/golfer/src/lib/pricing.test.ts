@@ -1,7 +1,7 @@
 // Same cases as supabase/tests/pricing_test.sql so the app and server can't drift. Run: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { caddiePrice, forecaddiePrice, isWeekendOrHoliday } from './pricing.ts';
+import { caddiePrice, demandAdd, forecaddiePrice, isWeekendOrHoliday, withDemand } from './pricing.ts';
 
 const caddie: [string, number, 9 | 18, 'single' | 'double', boolean, boolean, number][] = [
   ['Seven Bridges single = 73% of 129', 129, 18, 'single', false, false, 94.17],
@@ -27,4 +27,15 @@ test('weekend and holiday detection', () => {
   assert.equal(isWeekendOrHoliday('2027-05-01', []), true);
   assert.equal(isWeekendOrHoliday('2027-05-03', []), false);
   assert.equal(isWeekendOrHoliday('2027-05-31', ['2027-05-31']), true);
+});
+
+test('in-demand caddies cost a couple of dollars more', () => {
+  assert.equal(demandAdd(5.0, 186), 4); // Dominick: top rated
+  assert.equal(demandAdd(4.85, 61), 2); // Ryan: popular
+  assert.equal(demandAdd(4.7, 22), 0);
+  assert.equal(demandAdd(null, 0), 0); // new caddie
+  const p = withDemand(caddiePrice(31, 18, 'single', false, false), 4);
+  assert.equal(p.rate, 26.63);
+  assert.equal(p.ownerCut, 6.66);
+  assert.equal(p.caddieShare, 19.97);
 });

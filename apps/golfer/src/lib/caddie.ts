@@ -142,9 +142,9 @@ export function watchLoops(onChange: () => void): () => void {
 // ---------- call / text ----------
 export async function roundContact(bookingId: number): Promise<Contact | null> {
   if (!supabase) {
-    const isMine = demoBookings.some((b) => b.id === bookingId);
-    return isMine
-      ? { full_name: 'Maya Chen', phone: '630-555-0142', photo_url: null, role: 'caddie' }
+    const mine = demoBookings.find((b) => b.id === bookingId);
+    return mine
+      ? { full_name: mine.caddie?.full_name ?? 'Your caddie', phone: '630-555-0142', photo_url: null, role: 'caddie' }
       : { full_name: 'Gary Golfer', phone: '630-555-0199', photo_url: null, role: 'golfer' };
   }
   const rows = must(await supabase.rpc('round_contact', { p_booking: bookingId })) as Contact[];
