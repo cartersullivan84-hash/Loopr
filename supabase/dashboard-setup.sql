@@ -483,3 +483,12 @@ update courses set lat = v.lat, lng = v.lng from (values
   ('Seven Bridges', 41.748, -88.058), ('Highlands of Elgin', 42.058, -88.330), ('Belmont', 41.801, -88.005),
   ('Oak Brook', 41.829, -87.962), ('Arrowhead', 41.844, -88.148)
 ) v(name, lat, lng) where courses.name = v.name;
+
+-- ===== migrations/20261220000100_grants.sql =====
+-- Let the app's logins reach the tables. Row-level security policies still decide which rows each person sees.
+-- (New Supabase projects don't grant these automatically for tables made in the SQL editor.)
+grant usage on schema public to anon, authenticated;
+grant select on all tables in schema public to anon, authenticated;
+grant insert, update on profiles, caddie_applications, ratings to authenticated;
+grant usage on all sequences in schema public to authenticated;
+grant execute on all functions in schema public to authenticated;
