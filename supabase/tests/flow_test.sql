@@ -49,12 +49,12 @@ do $$ begin perform submit_test('skills', array[2,1,1,1,1,1]); raise exception '
   if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: Test 2 locked until Test 1 (%)', sqlerrm; end $$;
 select case when not passed and status = 'test_rules' then 'ok' else 'FAIL' end as test1_fail from submit_test('rules', array[0,0,0,0,0,0]);
 select case when passed and status = 'test_skills' then 'ok' else 'FAIL' end as test1_pass from submit_test('rules', array[2,1,1,1,1,2]);
-select case when passed and status = 'in_review' then 'ok' else 'FAIL' end as test2_pass from submit_test('skills', array[2,1,1,1,1,0]);
+select case when passed and status = 'approved' then 'ok' else 'FAIL' end as test2_pass_auto_approved from submit_test('skills', array[2,1,1,1,1,0]);
 do $$ begin perform review_caddie(auth.uid(), true); raise exception 'FAIL: applicant approved self'; exception when others then
   if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: self-approval blocked (%)', sqlerrm; end $$;
 
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000ff';
-select case when count(*) = 1 then 'ok' else 'FAIL' end as owner_sees_queue from caddie_applicants() where status = 'in_review' and rules_score = 6;
+select case when count(*) = 1 then 'ok' else 'FAIL' end as owner_sees_queue from caddie_applicants() where status = 'approved' and skills_score = 5;
 select case when status = 'approved' then 'ok' else 'FAIL' end as owner_approves from review_caddie('00000000-0000-0000-0000-0000000000d1', true);
 
 -- Golfer books at Belmont; the new caddie accepts it; both get contact info.

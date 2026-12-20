@@ -7,7 +7,7 @@ import { Avatar } from '../components/people';
 import { Button, ErrorText, s, colors } from '../components/ui';
 
 const LABEL: Record<string, string> = {
-  applying: 'Started', test_rules: 'Taking Test 1', test_skills: 'Taking Test 2', in_review: 'Ready for review', approved: 'Approved', rejected: 'Rejected',
+  applying: 'Started', test_rules: 'Taking Test 1', test_skills: 'Taking Test 2', in_review: 'Ready for review', approved: 'Approved (passed both tests)', rejected: 'Rejected',
 };
 
 export default function Owner() {
@@ -27,7 +27,7 @@ export default function Owner() {
 
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.pad}>
-      <Text style={s.h1}>Caddie applications</Text>
+      <Text style={s.h1}>Caddies</Text>
       <ErrorText>{error}</ErrorText>
       {rows && rows.length === 0 && <Text style={s.sub}>No applications yet. They show up here when someone taps “Become a caddie”.</Text>}
       {rows?.map((a) => (

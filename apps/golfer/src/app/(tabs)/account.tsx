@@ -13,8 +13,8 @@ const CADDIE_STATUS: Record<string, { title: string; detail: string; action?: st
   none: { title: 'Become a Loopr caddie', detail: 'Carry bags at your favorite courses and keep 75% of every loop plus 100% of tips.', action: 'Apply now', href: '/caddie/apply' },
   applying: { title: 'Finish your application', detail: 'Tell us about yourself and pick your courses.', action: 'Continue', href: '/caddie/apply' },
   test_rules: { title: 'Next: Test 1, rules and etiquette', detail: '6 questions. You need 5 right to pass.', action: 'Take Test 1', href: '/caddie/test/rules' },
-  test_skills: { title: 'Next: Test 2, caddie skills', detail: 'You passed Test 1. 6 more questions, 5 to pass.', action: 'Take Test 2', href: '/caddie/test/skills' },
-  in_review: { title: 'Application under review', detail: 'You passed both tests. We’ll let you know once you’re approved.' },
+  test_skills: { title: 'Next: Test 2, caddie skills', detail: 'You passed Test 1. 6 more questions, 5 to pass, and you’re approved.', action: 'Take Test 2', href: '/caddie/test/skills' },
+  in_review: { title: 'Application under review', detail: 'You passed both tests. Pull down to refresh.' },
   approved: { title: 'You’re a Loopr caddie', detail: 'Find open loops in the Caddie tab.', action: 'Go to Caddie tab', href: '/caddie-loops' },
   rejected: { title: 'Application not approved', detail: 'You can update your application and try again.', action: 'Update application', href: '/caddie/apply' },
 };
@@ -106,7 +106,7 @@ export default function Account() {
       {profile?.role === 'owner' && (
         <View style={[s.card, { gap: 10 }]}>
           <Text style={{ fontSize: 18, fontWeight: '800' }}>Owner tools</Text>
-          <Text style={s.sub}>Review caddie applications and approve new caddies.</Text>
+          <Text style={s.sub}>See every caddie and their test scores. Remove anyone who shouldn’t be caddying.</Text>
           <Button kind="secondary" title="Review caddies" onPress={() => router.push('/owner')} />
         </View>
       )}

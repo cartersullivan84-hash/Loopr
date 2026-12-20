@@ -48,7 +48,7 @@ export default function Apply() {
     <ScrollView style={s.screen} contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
       <View style={{ gap: 6 }}>
         <Text style={s.h1}>Become a caddie</Text>
-        <Text style={s.sub}>Step 1 of 3. Then two short tests, and we review your application.</Text>
+        <Text style={s.sub}>Step 1 of 3. Then two short tests. Get 5 of 6 right on each and you’re approved.</Text>
       </View>
 
       <Section title="Your experience">

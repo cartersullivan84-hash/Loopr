@@ -37,9 +37,9 @@ export default function Test() {
         <Text style={[s.sub, { textAlign: 'center' }]}>
           You got {result.score} of {result.out_of} right. {result.passed ? '' : 'You need 5 to pass. Take another look and try again.'}
         </Text>
-        {result.passed && isLast && <Text style={[s.sub, { textAlign: 'center' }]}>Your application is now with the Loopr team for review.</Text>}
+        {result.passed && isLast && <Text style={[s.sub, { textAlign: 'center' }]}>You’re approved! Open the Caddie tab and go online to start getting loops.</Text>}
         {result.passed && !isLast && <Button title="Start Test 2" onPress={() => router.replace('/caddie/test/skills')} />}
-        {result.passed && isLast && <Button title="Done" onPress={() => router.navigate('/account')} />}
+        {result.passed && isLast && <Button title="Go to Caddie tab" onPress={() => router.navigate('/caddie-loops')} />}
         {!result.passed && <Button title="Try again" onPress={() => { setResult(null); setAnswers(test.qs.map(() => null)); }} />}
       </ScrollView>
     );

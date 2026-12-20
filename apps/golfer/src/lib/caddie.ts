@@ -78,7 +78,7 @@ export async function submitTest(test: 'rules' | 'skills', answers: number[]): P
   if (!supabase) {
     const score = DEMO_KEY[test].filter((k, i) => answers[i] === k).length;
     const passed = score >= 5;
-    if (passed && demoApp) demoApp.status = test === 'rules' ? 'test_skills' : 'in_review';
+    if (passed && demoApp) demoApp.status = test === 'rules' ? 'test_skills' : 'approved';
     return { score, out_of: 6, passed, status: demoApp?.status ?? 'test_rules' };
   }
   const rows = must(await supabase.rpc('submit_test', { p_test: test, p_answers: answers })) as TestResult[];
