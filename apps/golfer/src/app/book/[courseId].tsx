@@ -4,10 +4,9 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CourseMap from '../../components/CourseMap';
-import { availableCaddies, caddiesNearby, createBooking, getProfile, listCourses, listHolidays, localDay, type AvailableCaddie, type Course } from '../../lib/api';
+import { availableCaddies, caddiesNearby, createBooking, listCourses, listHolidays, localDay, type AvailableCaddie, type Course } from '../../lib/api';
 import { caddiePrice, demandLabel, forecaddiePrice, isWeekendOrHoliday, money, withDemand } from '../../lib/pricing';
 import { Avatar } from '../../components/people';
-import { addCard, cardText, refreshCard } from '../../lib/payments';
 import { Button, Chip, ErrorText, s, colors } from '../../components/ui';
 
 const DAYS = 14;
@@ -46,8 +45,7 @@ export default function ChooseCaddie() {
   const [choice, setChoice] = useState<Choice>(q.c === 'double' || q.c === 'fore' ? q.c : 'single');
   const [golfers, setGolfers] = useState(() => Math.max(1, Math.min(4, num(q.g, 4))));
   const [outing, setOuting] = useState(q.o === '1');
-  const [card, setCard] = useState<string | null>(null);
-  const [cardBusy, setCardBusy] = useState(false);
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [step, setStep] = useState<'details' | 'pick'>('details');
@@ -63,24 +61,7 @@ export default function ChooseCaddie() {
 
   const course = courses.find((c) => String(c.id) === courseId);
   const keepPick = useRef<string | null | undefined>(q.cd === undefined ? undefined : q.cd === 'any' ? null : q.cd);
-  const resumed = useRef(false);
-  useEffect(() => {
-    if (!course || resumed.current || q.card !== 'done') return;
-    resumed.current = true;
-    refreshCard().catch(() => {}).finally(() => choose());
-  }, [course]);
 
-  async function onAddCard() {
-    if (!course) return;
-    setError(''); setCardBusy(true);
-    try {
-      const back = `/book/${course.id}?d=${day}&t=${time}&h=${holes}&c=${choice}&g=${golfers}&o=${outing ? 1 : 0}&cd=${picked ?? 'any'}`;
-      await addCard(back);
-      const c = await refreshCard(); // demo mode: the card is saved right away
-      setCard(cardText(c.brand, c.last4));
-    } catch (e) { setError((e as Error).message); }
-    finally { setCardBusy(false); }
-  }
   const date = days[day];
   const weekend = isWeekendOrHoliday(localDay(date), holidays);
 
@@ -94,8 +75,7 @@ export default function ChooseCaddie() {
     if (!course) return;
     setError(''); setBusy(true); setCaddies(null);
     try {
-      const [me, list] = await Promise.all([getProfile(), availableCaddies(course.id, teeTimeDate())]);
-      setCard(cardText(me.card_brand, me.card_last4));
+      const list = await availableCaddies(course.id, teeTimeDate());
       setCaddies(list);
       setPicked(keepPick.current !== undefined && list.some((c) => c.caddie_id === keepPick.current) ? keepPick.current! : list[0]?.caddie_id ?? null);
       keepPick.current = undefined;
@@ -201,16 +181,8 @@ export default function ChooseCaddie() {
             </ScrollView>
             <View style={{ padding: 16, paddingBottom: 24, borderTopWidth: 1, borderTopColor: colors.line, gap: 8 }}>
               <ErrorText>{error}</ErrorText>
-              <Pressable accessibilityRole="button" accessibilityLabel={card ? `Payment: ${card}. Change` : 'Add payment method'} onPress={onAddCard} disabled={cardBusy}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }}>
-                <Text style={{ fontSize: 20 }}>💳</Text>
-                <Text style={{ flex: 1, fontWeight: '700' }}>{cardBusy ? 'Opening…' : card ?? 'Add payment method'}</Text>
-                <Text style={{ fontWeight: '700', textDecorationLine: 'underline' }}>{card ? 'Change' : 'Add'}</Text>
-              </Pressable>
-              {card
-                ? <Button title={`Request ${pickedCaddie ? firstName(pickedCaddie.full_name) : 'any caddie'} · ${money(finalPrice!.rate)}`} onPress={request} busy={busy} />
-                : <Button title="Add payment method" onPress={onAddCard} busy={cardBusy} />}
-              <Text style={[s.sub, { textAlign: 'center', fontSize: 12 }]}>You’re charged after your round. Tip is added then.</Text>
+              <Button title={`Request ${pickedCaddie ? firstName(pickedCaddie.full_name) : 'any caddie'} · ${money(finalPrice!.rate)}`} onPress={request} busy={busy} />
+              <Text style={[s.sub, { textAlign: 'center', fontSize: 12 }]}>You’ll pay when your caddie accepts: Apple Pay, Google Pay, card or Cash App.</Text>
             </View>
           </>
           ) : (

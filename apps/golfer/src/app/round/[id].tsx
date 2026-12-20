@@ -5,7 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CourseMap from '../../components/CourseMap';
 import {
-  cancelBooking, caddiesNearby, demoAdvance, demoRequestedName, finishRound, getCaddieCard, listCourses, myBookings, watchBooking,
+  caddiesNearby, demoAdvance, demoRequestedName, finishRound, getCaddieCard, listCourses, myBookings, watchBooking,
   type Booking, type CaddieCard, type Course,
 } from '../../lib/api';
 import { isDemo } from '../../lib/supabase';
@@ -14,7 +14,13 @@ import { serviceText, teeTimeText } from '../../lib/format';
 import { Button, ErrorText, s, colors } from '../../components/ui';
 import { Avatar, ContactButtons } from '../../components/people';
 import { roundContact, type Contact } from '../../lib/caddie';
-import { chargeRound, chargeTip } from '../../lib/payments';
+import { cancelRound, confirmPaid, confirmTip, payForRound, payTip, type PayMethod } from '../../lib/payments';
+
+const PAY_OPTIONS: { key: PayMethod; title: string; detail: string; icon: string }[] = [
+  { key: 'wallet', title: 'Apple Pay or Google Pay', detail: 'One tap on your phone', icon: '📱' },
+  { key: 'card', title: 'Credit or debit card', detail: 'Visa, Mastercard, Amex, Discover', icon: '💳' },
+  { key: 'cashapp', title: 'Cash App Pay', detail: 'Pay from your Cash App', icon: '💵' },
+];
 
 const STEPS: { status: Booking['status']; label: string }[] = [
   { status: 'claimed', label: 'Confirmed' },
@@ -54,7 +60,8 @@ function Stars({ value, onChange }: { value: number; onChange: (n: number) => vo
 const roundBtn = { width: 44, height: 44, borderRadius: 22, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, elevation: 3 } as const;
 
 export default function Round() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, tipped } = useLocalSearchParams<{ id: string; paid?: string; tipped?: string }>();
+  const [method, setMethod] = useState<PayMethod>('wallet');
   const [b, setB] = useState<Booking | null>(null);
   const [card, setCard] = useState<CaddieCard | null>(null);
   const [contact, setContact] = useState<Contact | null>(null);
@@ -70,16 +77,25 @@ export default function Round() {
 
   const load = useCallback(async () => {
     try {
-      const all = await myBookings();
-      const found = all.find((x) => String(x.id) === id) ?? null;
+      let all = await myBookings();
+      let found = all.find((x) => String(x.id) === id) ?? null;
+      // Accepted but not paid: maybe they just paid on Stripe's page. Ask the server.
+      if (found && found.status === 'claimed' && !found.paid_at && !isDemo && await confirmPaid(found.id).catch(() => false)) {
+        all = await myBookings();
+        found = all.find((x) => String(x.id) === id) ?? null;
+      }
       setB(found);
       if (found) setRequestedName(found.requested?.full_name ?? demoRequestedName(found.id));
-      if (found?.caddie_id) setCard(await getCaddieCard(found.id));
+      if (found?.caddie_id && found.paid_at) setCard(await getCaddieCard(found.id));
       if (found && ['claimed', 'checked_in', 'on_course'].includes(found.status)) setContact(await roundContact(found.id));
     } catch (e) {
       setError((e as Error).message);
     }
   }, [id]);
+
+  useEffect(() => {
+    if (tipped === '1') confirmTip(Number(id)).catch(() => {});
+  }, [id, tipped]);
 
   useEffect(() => {
     load();
@@ -108,6 +124,7 @@ export default function Round() {
   }
 
   const total = Number(b.rate) + Number(b.tip);
+  const awaitingPay = b.status === 'claimed' && !b.paid_at;
   const firstName = card?.full_name?.split(' ')[0] ?? 'your caddie';
 
   // After the round: full-screen tip and rating.
@@ -145,8 +162,7 @@ export default function Round() {
           <Button title={tipValue ? `Done · tip ${money(tipValue)}` : 'Done'} busy={busy}
             onPress={() => run(async () => {
               await finishRound(b.id, tipValue, stars, comment.trim() || undefined);
-              await chargeRound(b.id);
-              if (tipValue > 0) await chargeTip(b.id);
+              if (tipValue > 0) await payTip(b.id);
             })} />
         </ScrollView>
       </SafeAreaView>
@@ -182,7 +198,35 @@ export default function Round() {
             </>
           )}
 
-          {stepIndex >= 0 && (
+          {awaitingPay && (
+            <>
+              <View style={{ gap: 4 }}>
+                <Text style={{ fontSize: 22, fontWeight: '800' }}>Your {b.service === 'forecaddie' ? 'forecaddie' : 'caddie'} accepted! 🎉</Text>
+                <Text style={s.sub}>Pay now to lock in your round and see who’s carrying your bag.</Text>
+              </View>
+              <Text style={{ fontWeight: '800', fontSize: 16 }}>How do you want to pay?</Text>
+              {PAY_OPTIONS.map((o) => {
+                const sel = method === o.key;
+                return (
+                  <Pressable key={o.key} accessibilityRole="radio" accessibilityState={{ checked: sel }} onPress={() => setMethod(o.key)}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 12, borderWidth: 2, borderColor: sel ? '#000' : 'transparent', backgroundColor: sel ? '#fff' : colors.soft }}>
+                    <Text style={{ fontSize: 22 }}>{o.icon}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontWeight: '800', fontSize: 16 }}>{o.title}</Text>
+                      <Text style={s.sub}>{o.detail}</Text>
+                    </View>
+                    <View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: '#000', alignItems: 'center', justifyContent: 'center' }}>
+                      {sel && <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: '#000' }} />}
+                    </View>
+                  </Pressable>
+                );
+              })}
+              <Button title={`Pay ${money(Number(b.rate))}`} busy={busy} onPress={() => run(() => payForRound(b.id, method))} />
+              <Text style={[s.sub, { fontSize: 12, textAlign: 'center' }]}>Secure checkout by Stripe. Cancel before your round for a full refund.</Text>
+            </>
+          )}
+
+          {stepIndex >= 0 && !awaitingPay && (
             <>
               <View style={{ gap: 4 }}>
                 <Text style={{ fontSize: 22, fontWeight: '800' }}>
@@ -233,11 +277,11 @@ export default function Round() {
           </View>
 
           <ErrorText>{error}</ErrorText>
-          {isDemo && ['claimed', 'checked_in', 'on_course'].includes(b.status) && (
+          {isDemo && !awaitingPay && ['claimed', 'checked_in', 'on_course'].includes(b.status) && (
             <Button kind="secondary" title="Demo: next step" onPress={() => run(async () => demoAdvance(b.id))} />
           )}
           {(b.status === 'open' || b.status === 'claimed') && (
-            <Button kind="secondary" title={b.status === 'open' ? 'Cancel request' : 'Cancel round'} busy={busy} onPress={() => run(() => cancelBooking(b.id))} />
+            <Button kind="secondary" title={b.status === 'open' ? 'Cancel request' : 'Cancel round'} busy={busy} onPress={() => run(() => cancelRound(b.id, !!b.paid_at))} />
           )}
           {(b.status === 'completed' || b.status === 'cancelled') && <Button title="Done" onPress={close} />}
         </ScrollView>

@@ -2,16 +2,19 @@
 // Needs one secret in Supabase (Edge Functions > Secrets): STRIPE_SECRET_KEY = your Stripe key (sk_test_... while testing).
 // The app calls it with { action, ... } while the user is logged in.
 //
-//   card-setup     golfer: open Stripe's page to save a card            -> { url }
-//   card-status    golfer: read the saved card back from Stripe          -> { brand, last4 }
-//   charge         golfer or caddie, after the round: charge the rate    -> { status }
-//   tip            golfer, after the round: charge the tip               -> { status }
-//   payout-setup   approved caddie: open Stripe's payout sign-up         -> { url }
-//   payout-status  caddie: check whether payouts are ready               -> { ready }
+//   pay            golfer, after a caddie accepts: open Stripe's pay page     -> { url }
+//                  (method: 'card' = card, Apple Pay, Google Pay; 'cashapp' = Cash App Pay)
+//   pay-status     golfer, back from Stripe: confirm the payment              -> { paid }
+//   tip            golfer, after the round: charge the tip                    -> { status } or { url }
+//   tip-status     golfer, back from Stripe's tip page                        -> { paid }
+//   cancel         golfer: cancel a round; refunds it if it was paid          -> { refunded }
+//   payout-setup   approved caddie: open Stripe's payout sign-up              -> { url }
+//   payout-status  caddie: check whether payouts are ready                    -> { ready }
 //
 // Money: the caddie's Stripe account gets 75% of the rate (Loopr keeps the 25% owner cut as the
-// application fee) and 100% of the tip. If the caddie hasn't set up payouts yet, the charge stays
-// in Loopr's Stripe balance and is marked "held" so it can be paid out later.
+// application fee) and 100% of the tip. If the caddie hasn't set up payouts yet, the money stays
+// in Loopr's Stripe balance and the payment is marked "held" so it can be paid out later.
+// Stripe's processing fee comes out of Loopr's share.
 import Stripe from 'npm:stripe@17.7.0';
 import { createClient } from 'npm:@supabase/supabase-js@2.120.1';
 
@@ -39,8 +42,6 @@ function backTo(origin: unknown, path: string): string {
   return o + path;
 }
 
-const withParam = (path: string, p: string) => path + (path.includes('?') ? '&' : '?') + p;
-
 async function profileOf(id: string) {
   const { data, error } = await admin.from('profiles').select('*').eq('id', id).single();
   if (error) throw new Oops(error.message, 500);
@@ -55,56 +56,81 @@ async function customerFor(userId: string, email: string | undefined) {
   return c.id;
 }
 
-async function charge(userId: string, bookingId: number, kind: 'round' | 'tip') {
-  const { data: b, error } = await admin.from('bookings').select('*').eq('id', bookingId).single();
+type Kind = 'round' | 'tip';
+type BookingRow = {
+  id: number; golfer_id: string; caddie_id: string | null; status: string; service: string;
+  rate: number; tip: number; owner_cut: number; paid_at: string | null; courses?: { name: string } | null;
+};
+
+async function bookingFor(userId: string, bookingId: number) {
+  const { data: b, error } = await admin.from('bookings').select('*, courses(name)').eq('id', bookingId).single();
   if (error || !b) throw new Oops('booking not found', 404);
-  if (kind === 'round' && userId !== b.golfer_id && userId !== b.caddie_id) throw new Oops('not your booking', 403);
-  if (kind === 'tip' && userId !== b.golfer_id) throw new Oops('only the golfer can tip', 403);
-  if (b.status !== 'completed') throw new Oops('the round is not complete yet');
-  const amount = kind === 'round' ? Number(b.rate) : Number(b.tip);
-  if (amount <= 0) return { status: 'nothing to charge' };
+  if (b.golfer_id !== userId) throw new Oops('not your booking', 403);
+  return b as BookingRow;
+}
 
-  const { data: done } = await admin.from('payments').select('status').eq('booking_id', bookingId).eq('kind', kind).maybeSingle();
-  if (done && done.status !== 'failed') return { status: done.status };
-
-  const golfer = await profileOf(b.golfer_id);
-  if (!golfer.stripe_customer_id) throw new Oops('the golfer has no card on file');
-  const customer = await stripe.customers.retrieve(golfer.stripe_customer_id) as Stripe.Customer;
-  const pm = customer.invoice_settings?.default_payment_method as string | null;
-  if (!pm) throw new Oops('the golfer has no card on file');
+// Money goes to the caddie's Stripe account when their payouts are set up.
+async function routing(b: { caddie_id: string | null; owner_cut: number }, kind: Kind) {
   const caddie = b.caddie_id ? await profileOf(b.caddie_id) : null;
-  const toCaddie = caddie?.stripe_account_id && caddie.payouts_ready;
+  if (!caddie?.stripe_account_id || !caddie.payouts_ready) return { toCaddie: false, extra: {} };
+  return {
+    toCaddie: true,
+    extra: {
+      transfer_data: { destination: caddie.stripe_account_id as string },
+      ...(kind === 'round' ? { application_fee_amount: cents(b.owner_cut) } : {}),
+    },
+  };
+}
 
-  const course = (await admin.from('courses').select('name').eq('id', b.course_id).single()).data?.name ?? 'golf';
-  let status: 'charged' | 'held' | 'failed' = 'failed';
-  let intentId: string | null = null;
-  let err: string | null = null;
-  try {
-    const pi = await stripe.paymentIntents.create({
-      amount: cents(amount),
-      currency: 'usd',
-      customer: customer.id,
-      payment_method: pm,
-      off_session: true,
-      confirm: true,
-      description: `Loopr ${kind === 'tip' ? 'tip' : b.service === 'forecaddie' ? 'forecaddie' : 'caddie'} at ${course}`,
-      metadata: { booking_id: String(bookingId), kind },
-      ...(toCaddie ? {
-        transfer_data: { destination: caddie.stripe_account_id },
-        ...(kind === 'round' ? { application_fee_amount: cents(b.owner_cut) } : {}),
-      } : {}),
-    }, { idempotencyKey: `loopr-${bookingId}-${kind}` });
-    intentId = pi.id;
-    status = pi.status === 'succeeded' ? (toCaddie ? 'charged' : 'held') : 'failed';
-    if (status === 'failed') err = `payment ${pi.status}`;
-  } catch (e) {
-    err = (e as Error).message;
-  }
+// Stripe's hosted page: shows Apple Pay / Google Pay on devices that have them and card entry, or Cash App Pay.
+async function checkout(userId: string, email: string | undefined, b: BookingRow, kind: Kind, method: string, origin: unknown) {
+  const amount = kind === 'round' ? Number(b.rate) : Number(b.tip);
+  const course = b.courses?.name ?? 'golf';
+  const what = kind === 'tip' ? `Tip for your ${b.service === 'forecaddie' ? 'forecaddie' : 'caddie'}` :
+    `${b.service === 'forecaddie' ? 'Forecaddie' : 'Caddie'} at ${course}`;
+  const { extra } = await routing(b, kind);
+  const customer = await customerFor(userId, email);
+  const back = `/round/${b.id}?${kind === 'tip' ? 'tipped' : 'paid'}=1`;
+  const session = await stripe.checkout.sessions.create({
+    mode: 'payment',
+    customer,
+    payment_method_types: method === 'cashapp' ? ['cashapp'] : ['card'],
+    line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: cents(amount), product_data: { name: `Loopr: ${what}` } } }],
+    payment_intent_data: {
+      ...(kind === 'round' && method !== 'cashapp' ? { setup_future_usage: 'off_session' as const } : {}),
+      metadata: { booking_id: String(b.id), kind },
+      ...extra,
+    },
+    metadata: { booking_id: String(b.id), kind },
+    success_url: backTo(origin, back),
+    cancel_url: backTo(origin, `/round/${b.id}`),
+  });
   await admin.from('payments').upsert({
-    booking_id: bookingId, kind, amount, status, stripe_payment_intent: intentId, error: err,
+    booking_id: b.id, kind, amount, status: 'held', checkout_session: session.id, error: 'waiting for payment',
   }, { onConflict: 'booking_id,kind' });
-  if (status === 'failed') throw new Oops(`card was not charged: ${err}`, 402);
-  return { status };
+  return session.url!;
+}
+
+// After Stripe sends the golfer back (or any time later): is it paid?
+async function confirm(b: BookingRow, kind: Kind) {
+  const { data: pay } = await admin.from('payments').select('*').eq('booking_id', b.id).eq('kind', kind).maybeSingle();
+  if (!pay) return false;
+  if (pay.status === 'charged' || (pay.status === 'held' && !pay.error)) return true;
+  if (!pay.checkout_session) return false;
+  const session = await stripe.checkout.sessions.retrieve(pay.checkout_session, { expand: ['payment_intent'] });
+  if (session.payment_status !== 'paid') return false;
+  const pi = session.payment_intent as Stripe.PaymentIntent;
+  await admin.from('payments').update({
+    status: pi.transfer_data ? 'charged' : 'held', stripe_payment_intent: pi.id, error: null,
+  }).eq('id', pay.id);
+  if (kind === 'round') {
+    await admin.from('bookings').update({ paid_at: new Date().toISOString() }).eq('id', b.id).is('paid_at', null);
+    // Remember the card / wallet for the tip.
+    if (pi.payment_method && typeof session.customer === 'string') {
+      await stripe.customers.update(session.customer, { invoice_settings: { default_payment_method: pi.payment_method as string } }).catch(() => {});
+    }
+  }
+  return true;
 }
 
 Deno.serve(async (req) => {
@@ -118,34 +144,66 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
 
     switch (body.action) {
-      case 'card-setup': {
-        // Where to come back to in the app (the booking screen or Account). Only app paths.
-        const path = typeof body.return_path === 'string' && /^\/[A-Za-z0-9\/_\-?=&.]*$/.test(body.return_path) ? body.return_path : '/account';
-        const customer = await customerFor(user.id, user.email);
-        const session = await stripe.checkout.sessions.create({
-          mode: 'setup',
-          currency: 'usd',
-          customer,
-          payment_method_types: ['card'],
-          success_url: backTo(body.origin, withParam(path, 'card=done')),
-          cancel_url: backTo(body.origin, path),
-        });
-        return reply({ url: session.url });
+      case 'pay': {
+        const b = await bookingFor(user.id, Number(body.booking_id));
+        if (b.paid_at) return reply({ paid: true });
+        if (b.status !== 'claimed' || !b.caddie_id) throw new Oops('you can pay once a caddie accepts');
+        return reply({ url: await checkout(user.id, user.email, b, 'round', String(body.method ?? 'card'), body.origin) });
       }
-      case 'card-status': {
-        const p = await profileOf(user.id);
-        if (!p.stripe_customer_id) return reply({ brand: null, last4: null });
-        const list = await stripe.paymentMethods.list({ customer: p.stripe_customer_id, type: 'card', limit: 1 });
-        const card = list.data[0];
-        if (!card) return reply({ brand: null, last4: null });
-        await stripe.customers.update(p.stripe_customer_id, { invoice_settings: { default_payment_method: card.id } });
-        await admin.from('profiles').update({ card_brand: card.card?.brand ?? 'card', card_last4: card.card?.last4 ?? '????' }).eq('id', user.id);
-        return reply({ brand: card.card?.brand, last4: card.card?.last4 });
+      case 'pay-status': {
+        const b = await bookingFor(user.id, Number(body.booking_id));
+        return reply({ paid: !!b.paid_at || await confirm(b, 'round') });
       }
-      case 'charge':
-        return reply(await charge(user.id, Number(body.booking_id), 'round'));
-      case 'tip':
-        return reply(await charge(user.id, Number(body.booking_id), 'tip'));
+      case 'tip': {
+        const b = await bookingFor(user.id, Number(body.booking_id));
+        if (b.status !== 'completed') throw new Oops('you can tip once the round is complete');
+        if (Number(b.tip) <= 0) return reply({ status: 'no tip' });
+        const { data: done } = await admin.from('payments').select('status, error').eq('booking_id', b.id).eq('kind', 'tip').maybeSingle();
+        if (done && !done.error) return reply({ status: done.status });
+        // Try the card / wallet they paid with; if that can't be charged again, open Stripe's page.
+        const golfer = await profileOf(user.id);
+        const customer = golfer.stripe_customer_id ? await stripe.customers.retrieve(golfer.stripe_customer_id) as Stripe.Customer : null;
+        const pm = customer?.invoice_settings?.default_payment_method as string | null | undefined;
+        if (customer && pm) {
+          try {
+            const { toCaddie, extra } = await routing(b, 'tip');
+            const pi = await stripe.paymentIntents.create({
+              amount: cents(b.tip), currency: 'usd', customer: customer.id, payment_method: pm, off_session: true, confirm: true,
+              description: `Loopr tip at ${b.courses?.name ?? 'golf'}`, metadata: { booking_id: String(b.id), kind: 'tip' }, ...extra,
+            }, { idempotencyKey: `loopr-${b.id}-tip-${cents(b.tip)}` });
+            if (pi.status === 'succeeded') {
+              const status = toCaddie ? 'charged' : 'held';
+              await admin.from('payments').upsert({ booking_id: b.id, kind: 'tip', amount: b.tip, status, stripe_payment_intent: pi.id, error: null },
+                { onConflict: 'booking_id,kind' });
+              return reply({ status });
+            }
+          } catch { /* fall through to the pay page */ }
+        }
+        return reply({ url: await checkout(user.id, user.email, b, 'tip', 'card', body.origin) });
+      }
+      case 'tip-status': {
+        const b = await bookingFor(user.id, Number(body.booking_id));
+        return reply({ paid: await confirm(b, 'tip') });
+      }
+      case 'cancel': {
+        const b = await bookingFor(user.id, Number(body.booking_id));
+        if (!['open', 'claimed'].includes(b.status)) throw new Oops('this round can no longer be cancelled');
+        let refunded = false;
+        if (b.paid_at) {
+          const { data: pay } = await admin.from('payments').select('*').eq('booking_id', b.id).eq('kind', 'round').maybeSingle();
+          if (pay?.stripe_payment_intent) {
+            const pi = await stripe.paymentIntents.retrieve(pay.stripe_payment_intent);
+            await stripe.refunds.create({
+              payment_intent: pi.id,
+              ...(pi.transfer_data ? { reverse_transfer: true, refund_application_fee: true } : {}),
+            }, { idempotencyKey: `loopr-${b.id}-refund` });
+            await admin.from('payments').update({ status: 'refunded' }).eq('id', pay.id);
+            refunded = true;
+          }
+        }
+        await admin.from('bookings').update({ status: 'cancelled' }).eq('id', b.id);
+        return reply({ refunded });
+      }
       case 'payout-setup': {
         const { data: app } = await admin.from('caddie_applications').select('status').eq('user_id', user.id).maybeSingle();
         if (app?.status !== 'approved') throw new Oops('only approved caddies can set up payouts', 403);

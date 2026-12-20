@@ -23,6 +23,7 @@ export type Booking = {
   outing_add: number;
   demand_add?: number;
   requested_caddie?: string | null;
+  paid_at?: string | null;
   rate: number;
   tip: number;
   courses?: { name: string } | null;
@@ -133,6 +134,7 @@ export async function createBooking(b: NewBooking): Promise<Booking> {
       outing_add: p.outingAdd,
       demand_add: extra,
       requested_caddie: picked?.caddie_id ?? null,
+      paid_at: null,
       rate: priced.rate,
       tip: 0,
       courses: { name: course.name },

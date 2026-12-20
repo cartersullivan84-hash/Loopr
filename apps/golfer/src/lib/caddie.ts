@@ -108,7 +108,9 @@ export async function acceptLoop(id: number): Promise<void> {
   if (!supabase) {
     const b = demoGolferPool.find((x) => x.id === id);
     if (!b || b.status !== 'open') throw new Error('loop is no longer open');
-    b.status = 'claimed'; b.caddie_id = 'demo'; demoClaimed.add(id);
+    b.status = 'claimed'; b.caddie_id = 'demo'; b.paid_at = null; demoClaimed.add(id);
+    // Demo: the golfer pays a few seconds later.
+    setTimeout(() => { b.paid_at = new Date().toISOString(); demoLoopListeners.forEach((fn) => fn()); }, 4000);
     return;
   }
   must(await supabase.rpc('claim_loop', { p_booking: id }));
@@ -138,6 +140,16 @@ export async function setOnline(on: boolean): Promise<boolean> {
   return must(await supabase.rpc('set_available', { p_on: on })) as boolean;
 }
 
+/** Give back an accepted loop the golfer hasn't paid for. It opens to other caddies. */
+export async function releaseLoop(id: number): Promise<void> {
+  if (!supabase) {
+    const b = demoGolferPool.find((x) => x.id === id);
+    if (b) { b.status = 'open'; b.caddie_id = null; demoClaimed.delete(id); demoDeclined.add(id); }
+    return;
+  }
+  must(await supabase.rpc('release_loop', { p_booking: id }));
+}
+
 export async function nextStep(id: number): Promise<void> {
   if (!supabase) {
     const b = demoGolferPool.find((x) => x.id === id);
@@ -160,8 +172,9 @@ export async function caddieStats(): Promise<CaddieStats> {
 }
 
 /** Live updates when loops are booked or change. Returns an unsubscribe. */
+const demoLoopListeners = new Set<() => void>();
 export function watchLoops(onChange: () => void): () => void {
-  if (!supabase) return () => {};
+  if (!supabase) { demoLoopListeners.add(onChange); return () => { demoLoopListeners.delete(onChange); }; }
   const client = supabase;
   const ch = client.channel('loops').on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, () => onChange()).subscribe();
   return () => { client.removeChannel(ch); };

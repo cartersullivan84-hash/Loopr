@@ -4,16 +4,11 @@ update profiles set role = 'caddie' where id in ('00000000-0000-0000-0000-000000
 insert into caddie_applications (user_id, status) values ('00000000-0000-0000-0000-00000000000b','approved'), ('00000000-0000-0000-0000-00000000000c','test_rules');
 insert into caddie_courses select '00000000-0000-0000-0000-00000000000b', id from courses where name = 'Belmont';
 update profiles set available = true where id = '00000000-0000-0000-0000-00000000000b';
--- No card yet: booking is blocked.
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
-do $$ begin perform create_booking((select id from courses where name='Belmont'), '2027-05-01 08:00-05', 18, 'single', false);
-  raise exception 'FAIL: booked without a card'; exception when others then
-  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: card required (%)', sqlerrm; end $$;
 do $$ begin update profiles set card_last4 = '4242' where id = auth.uid(); raise exception 'FAIL: user faked a card'; exception when others then
   if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: user cannot fake a card (%)', sqlerrm; end $$;
 reset request.jwt.claim.sub;
 update profiles set card_brand = 'visa', card_last4 = '4242';
-select setval('bookings_id_seq', 1, false);  -- the blocked insert used id 1
 
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 -- Saturday 8am Chicago time: weekend add-on applies
@@ -36,6 +31,13 @@ do $$ begin update profiles set role = 'owner' where id = auth.uid(); raise exce
 -- Tip only after the round; then tip + rating saved.
 do $$ begin perform finish_round(1, 30, 5); raise exception 'FAIL: tipped before round'; exception when others then
   if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: early tip blocked (%)', sqlerrm; end $$;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+do $$ begin perform advance_loop(1); raise exception 'FAIL: started unpaid loop'; exception when others then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: unpaid loop cannot start (%)', sqlerrm; end $$;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select case when count(*) = 0 then 'ok' else 'FAIL' end as caddie_hidden_until_paid from caddie_card(1);
+reset request.jwt.claim.sub;
+update bookings set paid_at = now() where id = 1;  -- the payments function does this after Stripe confirms
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
 select status from advance_loop(1);
 select status from advance_loop(1);
@@ -72,6 +74,10 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select id as new_booking from create_booking((select id from courses where name='Belmont'), '2027-05-03 08:00-05', 18, 'single', false) \gset
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
 select case when status = 'claimed' then 'ok' else 'FAIL' end as new_caddie_claims from claim_loop(:new_booking);
+select case when count(*) = 0 then 'ok' else 'FAIL' end as no_contact_before_pay from round_contact(:new_booking);
+reset request.jwt.claim.sub;
+update bookings set paid_at = now() where id = :new_booking;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
 select case when full_name = 'Gary Golfer' and phone = '630-555-0199' then 'ok' else 'FAIL' end as caddie_gets_golfer_contact from round_contact(:new_booking);
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select case when full_name = 'Dana Applicant' and phone = '630-555-0101' then 'ok' else 'FAIL' end as golfer_gets_caddie_contact from round_contact(:new_booking);
@@ -138,3 +144,16 @@ do $$ begin perform claim_loop(currval('bookings_id_seq')); raise exception 'FAI
   if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: declined loop stays hidden (%)', sqlerrm; end $$;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
 select case when status = 'claimed' then 'ok' else 'FAIL' end as others_still_accept from claim_loop(:anyloop);
+
+-- Caddie releases an unpaid loop: it opens to others again.
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select id as unpaid from create_booking((select id from courses where name='Belmont'), '2027-05-09 08:00-05', 18, 'single', false) \gset
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+select status from claim_loop(:unpaid);
+select case when status = 'open' and caddie_id is null then 'ok' else 'FAIL' end as release_unpaid from release_loop(:unpaid);
+-- Golfer can't cancel a paid round here (must refund through the payments function).
+reset request.jwt.claim.sub;
+update bookings set status = 'claimed', caddie_id = '00000000-0000-0000-0000-00000000000b', paid_at = now() where id = :unpaid;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+do $$ begin perform cancel_booking(currval('bookings_id_seq')); raise exception 'FAIL: cancelled paid round without refund'; exception when others then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: paid cancel goes through refund (%)', sqlerrm; end $$;

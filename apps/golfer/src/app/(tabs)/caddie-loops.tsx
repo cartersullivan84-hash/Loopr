@@ -3,8 +3,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { getProfile, type Booking, type Profile } from '../../lib/api';
-import { chargeRound, payoutStatus, setupPayouts } from '../../lib/payments';
-import { acceptLoop, caddieStats, declineLoop, isOnline, myLoops, nextStep, openLoops, roundContact, setOnline, watchLoops, type CaddieStats, type Contact } from '../../lib/caddie';
+import { payoutStatus, setupPayouts } from '../../lib/payments';
+import { acceptLoop, caddieStats, declineLoop, releaseLoop, isOnline, myLoops, nextStep, openLoops, roundContact, setOnline, watchLoops, type CaddieStats, type Contact } from '../../lib/caddie';
 import { money } from '../../lib/pricing';
 import { serviceText, teeTimeText } from '../../lib/format';
 import { Avatar, ContactButtons } from '../../components/people';
@@ -41,10 +41,24 @@ function ActiveLoop({ b, onChanged }: { b: Booking; onChanged: () => void }) {
   const [contact, setContact] = useState<Contact | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { roundContact(b.id).then(setContact).catch(() => {}); }, [b.id, b.status]);
+  const unpaid = b.status === 'claimed' && !b.paid_at;
+  useEffect(() => { if (!unpaid) roundContact(b.id).then(setContact).catch(() => {}); }, [b.id, b.status, unpaid]);
+  if (unpaid) {
+    return (
+      <LoopCard b={b}>
+        <Text style={{ fontWeight: '700' }}>⏳ Waiting for the golfer to pay</Text>
+        <Text style={s.sub}>You’ll see their name and number once they pay. If they don’t, you can give the loop back.</Text>
+        <ErrorText>{error}</ErrorText>
+        <Button kind="secondary" title="Give back this loop" busy={busy} onPress={async () => {
+          setBusy(true); setError('');
+          try { await releaseLoop(b.id); onChanged(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+        }} />
+      </LoopCard>
+    );
+  }
   return (
     <LoopCard b={b}>
-      <Text style={{ fontWeight: '700' }}>{STEP_LABEL[b.status]}</Text>
+      <Text style={{ fontWeight: '700' }}>✓ Paid · {STEP_LABEL[b.status]}</Text>
       {contact && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <Avatar name={contact.full_name} photo={contact.photo_url} size={40} />
@@ -57,9 +71,7 @@ function ActiveLoop({ b, onChanged }: { b: Booking; onChanged: () => void }) {
         <Button title={STEP_BUTTON[b.status]!} busy={busy} onPress={async () => {
           setBusy(true); setError('');
           try {
-            const finishing = b.status === 'on_course';
             await nextStep(b.id);
-            if (finishing) await chargeRound(b.id).catch((e: Error) => setError(`Round finished, but the golfer's card wasn't charged: ${e.message}`));
             onChanged();
           } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
         }} />

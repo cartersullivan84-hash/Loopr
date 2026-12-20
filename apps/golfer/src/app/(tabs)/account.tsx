@@ -1,13 +1,12 @@
 // Account: photo, name, phone, bio; "Become a caddie"; owner tools; log out.
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { router, useFocusEffect, useLocalSearchParams, usePathname } from 'expo-router';
+import { router, useFocusEffect, usePathname } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { getProfile, saveProfile, type Profile } from '../../lib/api';
 import { myApplication, uploadPhoto, type Application } from '../../lib/caddie';
 import { useAuth } from '../../lib/auth';
 import { Avatar } from '../../components/people';
-import { addCard, cardText, refreshCard } from '../../lib/payments';
 import { Button, ErrorText, Field, s, colors } from '../../components/ui';
 
 const CADDIE_STATUS: Record<string, { title: string; detail: string; action?: string; href?: string }> = {
@@ -40,26 +39,7 @@ export default function Account() {
 
   // Reload the caddie status whenever this screen shows again (e.g. back from a test or owner review).
   const pathname = usePathname();
-  const params = useLocalSearchParams<{ card?: string }>();
-  const [cardBusy, setCardBusy] = useState(false);
-  const [card, setCard] = useState<string | null>(null);
-  useEffect(() => { setCard(cardText(profile?.card_brand, profile?.card_last4)); }, [profile]);
-  // Back from Stripe's card page: read the saved card.
-  useEffect(() => {
-    if (params.card !== 'done') return;
-    setCardBusy(true);
-    refreshCard().then((c) => setCard(cardText(c.brand, c.last4))).catch((e: Error) => setError(e.message)).finally(() => setCardBusy(false));
-  }, [params.card]);
 
-  async function onAddCard() {
-    setError(''); setCardBusy(true);
-    try {
-      await addCard();
-      const c = await refreshCard();
-      setCard(cardText(c.brand, c.last4));
-    } catch (e) { setError((e as Error).message); }
-    finally { setCardBusy(false); }
-  }
   useEffect(() => {
     if (pathname === '/account') myApplication().then(setApp).catch(() => {});
   }, [pathname]);
@@ -117,12 +97,6 @@ export default function Account() {
       <ErrorText>{error}</ErrorText>
       {saved && <Text style={{ color: colors.green }}>Saved.</Text>}
       <Button title="Save" onPress={save} busy={busy} />
-
-      <View style={[s.card, { gap: 10 }]}>
-        <Text style={{ fontSize: 18, fontWeight: '800' }}>Payment</Text>
-        <Text style={s.sub}>{card ? `💳 ${card}` : 'Add a card to book. You’re charged after your round, and you add the tip then.'}</Text>
-        <Button kind={card ? 'secondary' : 'primary'} title={card ? 'Change card' : 'Add a card'} busy={cardBusy} onPress={onAddCard} />
-      </View>
 
       <View style={[s.card, { gap: 10, backgroundColor: colors.soft, borderColor: colors.soft }]}>
         <Text style={{ fontSize: 18, fontWeight: '800' }}>{st.title}</Text>
