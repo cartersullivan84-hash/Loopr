@@ -14,6 +14,7 @@ import { serviceText, teeTimeText } from '../../lib/format';
 import { Button, ErrorText, s, colors } from '../../components/ui';
 import { Avatar, ContactButtons } from '../../components/people';
 import { roundContact, type Contact } from '../../lib/caddie';
+import { chargeRound, chargeTip } from '../../lib/payments';
 
 const STEPS: { status: Booking['status']; label: string }[] = [
   { status: 'claimed', label: 'Confirmed' },
@@ -142,7 +143,11 @@ export default function Round() {
             style={[s.input, { minHeight: 70 }]} placeholderTextColor={colors.grey} accessibilityLabel="Comment" />
           <ErrorText>{error}</ErrorText>
           <Button title={tipValue ? `Done · tip ${money(tipValue)}` : 'Done'} busy={busy}
-            onPress={() => run(() => finishRound(b.id, tipValue, stars, comment.trim() || undefined))} />
+            onPress={() => run(async () => {
+              await finishRound(b.id, tipValue, stars, comment.trim() || undefined);
+              await chargeRound(b.id);
+              if (tipValue > 0) await chargeTip(b.id);
+            })} />
         </ScrollView>
       </SafeAreaView>
     );

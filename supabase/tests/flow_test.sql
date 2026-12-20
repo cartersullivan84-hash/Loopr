@@ -4,6 +4,16 @@ update profiles set role = 'caddie' where id in ('00000000-0000-0000-0000-000000
 insert into caddie_applications (user_id, status) values ('00000000-0000-0000-0000-00000000000b','approved'), ('00000000-0000-0000-0000-00000000000c','test_rules');
 insert into caddie_courses select '00000000-0000-0000-0000-00000000000b', id from courses where name = 'Belmont';
 update profiles set available = true where id = '00000000-0000-0000-0000-00000000000b';
+-- No card yet: booking is blocked.
+set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+do $$ begin perform create_booking((select id from courses where name='Belmont'), '2027-05-01 08:00-05', 18, 'single', false);
+  raise exception 'FAIL: booked without a card'; exception when others then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: card required (%)', sqlerrm; end $$;
+do $$ begin update profiles set card_last4 = '4242' where id = auth.uid(); raise exception 'FAIL: user faked a card'; exception when others then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'ok: user cannot fake a card (%)', sqlerrm; end $$;
+reset request.jwt.claim.sub;
+update profiles set card_brand = 'visa', card_last4 = '4242';
+select setval('bookings_id_seq', 1, false);  -- the blocked insert used id 1
 
 set request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 -- Saturday 8am Chicago time: weekend add-on applies
@@ -40,7 +50,7 @@ select case when caddies = 1 then 'ok' else 'FAIL' end as caddies_nearby from ca
 reset request.jwt.claim.sub;
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000d1'), ('00000000-0000-0000-0000-0000000000ff');
 update profiles set role = 'owner', full_name = 'Owner' where id = '00000000-0000-0000-0000-0000000000ff';
-update profiles set full_name = 'Dana Applicant', phone = '630-555-0101' where id = '00000000-0000-0000-0000-0000000000d1';
+update profiles set full_name = 'Dana Applicant', phone = '630-555-0101', card_brand = 'visa', card_last4 = '4242' where id = '00000000-0000-0000-0000-0000000000d1';
 update profiles set full_name = 'Gary Golfer', phone = '630-555-0199' where id = '00000000-0000-0000-0000-00000000000a';
 
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';

@@ -42,7 +42,10 @@ export type CaddieCard = {
   caddie_since: string;
 };
 
-export type Profile = { id: string; full_name: string | null; phone: string | null; photo_url: string | null; bio: string | null; role: 'golfer' | 'caddie' | 'owner' };
+export type Profile = {
+  id: string; full_name: string | null; phone: string | null; photo_url: string | null; bio: string | null; role: 'golfer' | 'caddie' | 'owner';
+  card_brand: string | null; card_last4: string | null; payouts_ready: boolean;
+};
 
 export type NewBooking = { courseId: number; teeTime: Date; holes: 9 | 18; bag: Bag; outing: boolean; service: Service; golfers: number; caddieId?: string | null };
 
@@ -80,7 +83,9 @@ const demoCardFor: Record<number, CaddieCard> = {};
 const demoRequested: Record<number, CaddieCard> = {};
 const demoHolidays = ['2027-01-01', '2027-05-31', '2027-07-05', '2027-09-06', '2027-11-25'];
 export const demoBookings: Booking[] = [];
-let demoProfile: Profile = { id: 'demo', full_name: 'Demo Golfer', phone: '630-555-0100', photo_url: null, bio: null, role: 'owner' };
+let demoProfile: Profile = { id: 'demo', full_name: 'Demo Golfer', phone: '630-555-0100', photo_url: null, bio: null, role: 'owner',
+  card_brand: 'visa', card_last4: '4242', payouts_ready: false };
+export function saveDemoCard(brand: string, last4: string) { demoProfile = { ...demoProfile, card_brand: brand, card_last4: last4 }; }
 
 export const localDay = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -186,7 +191,7 @@ export async function finishRound(id: number, tip: number, stars: number, commen
 export async function getProfile(): Promise<Profile> {
   if (!supabase) return demoProfile;
   const { data: auth } = await supabase.auth.getUser();
-  return must(await supabase.from('profiles').select('id, full_name, phone, photo_url, bio, role').eq('id', auth.user?.id ?? '').single<Profile>());
+  return must(await supabase.from('profiles').select('id, full_name, phone, photo_url, bio, role, card_brand, card_last4, payouts_ready').eq('id', auth.user?.id ?? '').single<Profile>());
 }
 
 export async function saveProfile(fields: { full_name?: string; phone?: string; bio?: string; photo_url?: string }): Promise<void> {

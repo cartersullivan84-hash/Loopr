@@ -1,8 +1,9 @@
 // Caddie tab (approved caddies only): rating and earnings, open loops to accept, my loops with round steps.
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { getProfile, type Booking, type Profile } from '../../lib/api';
+import { chargeRound, payoutStatus, setupPayouts } from '../../lib/payments';
 import { acceptLoop, caddieStats, declineLoop, isOnline, myLoops, nextStep, openLoops, roundContact, setOnline, watchLoops, type CaddieStats, type Contact } from '../../lib/caddie';
 import { money } from '../../lib/pricing';
 import { serviceText, teeTimeText } from '../../lib/format';
@@ -55,7 +56,12 @@ function ActiveLoop({ b, onChanged }: { b: Booking; onChanged: () => void }) {
       {STEP_BUTTON[b.status] && (
         <Button title={STEP_BUTTON[b.status]!} busy={busy} onPress={async () => {
           setBusy(true); setError('');
-          try { await nextStep(b.id); onChanged(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+          try {
+            const finishing = b.status === 'on_course';
+            await nextStep(b.id);
+            if (finishing) await chargeRound(b.id).catch((e: Error) => setError(`Round finished, but the golfer's card wasn't charged: ${e.message}`));
+            onChanged();
+          } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
         }} />
       )}
     </LoopCard>
@@ -73,6 +79,16 @@ export default function CaddieTab() {
   const [refreshing, setRefreshing] = useState(false);
   const [online, setOnlineState] = useState(false);
   const [toggling, setToggling] = useState(false);
+  const [payouts, setPayouts] = useState<{ ready: boolean; started: boolean } | null>(null);
+  const [payBusy, setPayBusy] = useState(false);
+  const params = useLocalSearchParams<{ payouts?: string }>();
+  useEffect(() => { payoutStatus().then(setPayouts).catch(() => {}); }, [params.payouts]);
+  async function onPayouts() {
+    setPayBusy(true); setError('');
+    try { await setupPayouts(); setPayouts(await payoutStatus()); }
+    catch (e) { setError((e as Error).message); }
+    finally { setPayBusy(false); }
+  }
 
   const load = useCallback(async () => {
     try {
@@ -155,6 +171,15 @@ export default function CaddieTab() {
           <Text style={{ fontWeight: '800' }}>{toggling ? '…' : online ? 'Go offline' : 'Go online'}</Text>
         </View>
       </Pressable>
+
+      {payouts && !payouts.ready && (
+        <View style={[s.card, { gap: 8 }]}>
+          <Text style={{ fontSize: 17, fontWeight: '800' }}>{payouts.started ? 'Finish payout setup' : 'Set up payouts'}</Text>
+          <Text style={s.sub}>Add your bank account with Stripe so your 75% and tips go straight to you.</Text>
+          <Button title={payouts.started ? 'Continue with Stripe' : 'Set up payouts'} busy={payBusy} onPress={onPayouts} />
+        </View>
+      )}
+      {payouts?.ready && <Text style={{ color: colors.green, fontWeight: '700' }}>✓ Payouts are set up. Your earnings go to your bank.</Text>}
 
       <View style={{ flexDirection: 'row', backgroundColor: colors.soft, borderRadius: 999, padding: 4 }}>
         {([['open', `Requests (${online ? forMe.length + openToAll.length : 0})`], ['mine', `My loops (${active.length})`]] as const).map(([k, label]) => (

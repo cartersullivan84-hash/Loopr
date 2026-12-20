@@ -4,7 +4,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CourseMap from '../../components/CourseMap';
-import { availableCaddies, caddiesNearby, createBooking, listCourses, listHolidays, localDay, type AvailableCaddie, type Course } from '../../lib/api';
+import { availableCaddies, caddiesNearby, createBooking, getProfile, listCourses, listHolidays, localDay, type AvailableCaddie, type Course } from '../../lib/api';
 import { caddiePrice, demandLabel, forecaddiePrice, isWeekendOrHoliday, money, withDemand } from '../../lib/pricing';
 import { Avatar } from '../../components/people';
 import { Button, Chip, ErrorText, s, colors } from '../../components/ui';
@@ -47,6 +47,7 @@ export default function ChooseCaddie() {
   const [step, setStep] = useState<'details' | 'pick'>('details');
   const [caddies, setCaddies] = useState<AvailableCaddie[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null); // caddie id, or null = any available
+  const [needCard, setNeedCard] = useState(false);
 
   useEffect(() => {
     Promise.all([listCourses(), listHolidays()])
@@ -67,8 +68,10 @@ export default function ChooseCaddie() {
 
   async function choose() {
     if (!course) return;
-    setError(''); setBusy(true); setCaddies(null);
+    setError(''); setBusy(true); setCaddies(null); setNeedCard(false);
     try {
+      const me = await getProfile();
+      if (!me.card_last4) { setNeedCard(true); return; }
       const list = await availableCaddies(course.id, teeTimeDate());
       setCaddies(list);
       setPicked(list[0]?.caddie_id ?? null);
@@ -258,6 +261,12 @@ export default function ChooseCaddie() {
               <Text style={[s.sub, { textAlign: 'center' }]}>
                 {days[day].toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })} · {timeLabel(TIMES[time])} · tip after the round
               </Text>
+              {needCard && (
+                <View style={{ gap: 8 }}>
+                  <Text style={{ textAlign: 'center', fontWeight: '700' }}>Add a card first. You’re only charged after your round.</Text>
+                  <Button kind="secondary" title="Add a card in Account" onPress={() => router.navigate('/account')} />
+                </View>
+              )}
               <Button title={`Choose your ${choice === 'fore' ? 'forecaddie' : 'caddie'} · from ${money(price!.rate)}`} onPress={choose} busy={busy} />
             </View>
           </>
