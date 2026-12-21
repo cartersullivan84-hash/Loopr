@@ -223,7 +223,7 @@ Deno.serve(async (req) => {
               display_name: p.full_name ?? undefined,
               identity: { country: 'US' },
               dashboard: 'express',
-              defaults: { responsibilities: { fees_collector: 'application', losses_collector: 'application' } },
+              defaults: { responsibilities: { fees_collector: 'stripe', losses_collector: 'stripe' } },
               configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } } },
               metadata: { loopr_user: user.id },
             }),
