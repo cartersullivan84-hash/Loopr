@@ -210,15 +210,27 @@ Deno.serve(async (req) => {
         const p = await profileOf(user.id);
         let account = p.stripe_account_id as string | null;
         if (!account) {
-          const a = await stripe.accounts.create({
-            type: 'express',
-            country: 'US',
-            email: user.email,
-            capabilities: { transfers: { requested: true } },
-            business_type: 'individual',
-            metadata: { loopr_user: user.id },
+          // Stripe wants new connected accounts made with its Accounts v2 API; the v1 calls below work with them.
+          const res = await fetch('https://api.stripe.com/v2/core/accounts', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${Deno.env.get('STRIPE_SECRET_KEY')}`,
+              'Stripe-Version': '2026-12-16.endive',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              contact_email: user.email,
+              display_name: p.full_name ?? undefined,
+              identity: { country: 'US' },
+              dashboard: 'express',
+              defaults: { responsibilities: { fees_collector: 'application', losses_collector: 'application' } },
+              configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } } },
+              metadata: { loopr_user: user.id },
+            }),
           });
-          account = a.id;
+          const a = await res.json();
+          if (!res.ok || !a.id) throw new Oops(`Stripe couldn't create the payout account: ${a?.error?.message ?? res.status}`, 502);
+          account = a.id as string;
           await admin.from('profiles').update({ stripe_account_id: account }).eq('id', user.id);
         }
         const link = await stripe.accountLinks.create({
@@ -233,7 +245,7 @@ Deno.serve(async (req) => {
         const p = await profileOf(user.id);
         if (!p.stripe_account_id) return reply({ ready: false, started: false });
         const a = await stripe.accounts.retrieve(p.stripe_account_id);
-        const ready = !!a.details_submitted && a.capabilities?.transfers === 'active';
+        const ready = a.capabilities?.transfers === 'active';
         if (ready !== p.payouts_ready) await admin.from('profiles').update({ payouts_ready: ready }).eq('id', user.id);
         return reply({ ready, started: true });
       }
